@@ -2,17 +2,21 @@
 
 Welcome to the official repository for the **eWarrant** native Android mobile application.
 
-The application brings the existing hosted eWarrant platform ([ewarrant.co.tz](https://ewarrant.co.tz/)) into a high-performance native Flutter Android experience designed for Tanzanian merchants, retail electronics businesses, solar distributors, and their cashiers.
+The application connects to the existing eWarrant platform ([ewarrant.co.tz](https://ewarrant.co.tz/)), reusing the existing production backend and shared database to provide a dedicated Android application for retail merchants, electronics distributors, and staff.
 
-## 📌 Project Overview
+---
 
-- **Platform Target:** Android (SDK 21+ / Android 5.0 to Android 15+)
-- **Framework:** Flutter (Dart 3.x)
-- **Backend Architecture:** Integrates directly with the external production eWarrant REST API and database
-- **Target Users:** 
-  1. **Business Owners** (full business oversight, credits/subscriptions, reporting, staff management, store management)
-  2. **Cashiers / Branch Staff** (store-scoped warranty issuance, quick sales, customer registration, stock viewing)
-  3. **Public Consumers / Verification Agents** (unauthenticated QR warranty certificate verification)
+## 📌 Project Context & Confirmed Decisions
+
+- **Application Type:** Native Android application built with Flutter (Dart 3.x).
+- **Authenticated Application Users:**
+  1. **Business Owners:** Have full administrative access across all business modules, stores, staff, billing, and settings.
+  2. **Cashiers / Employees:** Optional staff role with assigned permissions scoped to specific store branches.
+- **Backend & Database:** Reuses the existing eWarrant backend and shared database. Existing website merchant and cashier accounts will log in directly.
+- **Internet Requirement:** Mandatory internet connectivity at all times. No offline database synchronization is supported or required.
+- **Business Scope:** All relevant existing website business functionalities are intended to be supported in the mobile application.
+- **Customer Access:** No separate customer login application is required.
+- **Public Warranty Verification:** Public digital warranty verification remains an unauthenticated public web/mobile service, not an authenticated application user role.
 
 ---
 
@@ -20,37 +24,37 @@ The application brings the existing hosted eWarrant platform ([ewarrant.co.tz](h
 
 ```text
 ewa/
-├── .gitignore                          # Standard Flutter + discovery repository ignore rules
-├── README.md                           # Project root documentation and overview
+├── .gitignore                          # Flutter repository ignore rules (retaining Gradle wrappers)
+├── README.md                           # Project root documentation and confirmed decisions
 ├── docs/                               # Engineering discovery & architecture documentation
 │   ├── architecture/
-│   │   └── flutter-architecture-proposal.md   # Architectural design proposal (Riverpod, Dio, GoRouter)
+│   │   └── flutter-architecture-proposal.md   # Proposed Flutter architecture (provisional)
 │   └── discovery/
-│       ├── evidence-register.md               # Catalog of authentic production assets vs prototype clues
+│       ├── evidence-register.md               # Strict 6-tier classification of project evidence
 │       ├── screen-inventory.md                # 35-screen visual catalog mapped to production routes
-│       ├── business-module-inventory.md       # Complete inventory of 14 core business modules
-│       ├── network-analysis.md                # In-depth analysis of authentic HAR network captures
-│       ├── authentication-assessment.md       # Login, registration, token, and session lifecycle
-│       ├── roles-and-permissions.md           # Business Owner vs Cashier role matrix
-│       ├── integrations-inventory.md          # SMS, WhatsApp Cloud API, Payment Gateways, Google APIs
-│       ├── open-questions.md                  # Prioritized technical inquiries for the engineering lead
-│       ├── risk-register.md                   # Technical, architectural, operational, and security risks
-│       └── testing-checklist.md               # Manual testing checklist for authorized test accounts
+│       ├── business-module-inventory.md       # Inventory of 14 core business modules
+│       ├── network-analysis.md                # HAR network capture analysis (verified vs unverified)
+│       ├── authentication-assessment.md       # Web auth review & open mobile contract questions
+│       ├── roles-and-permissions.md           # Business Owner vs Cashier permissions matrix
+│       ├── integrations-inventory.md          # Existing web integrations vs mobile considerations
+│       ├── open-questions.md                  # Prioritized technical inquiries for backend lead
+│       ├── risk-register.md                   # Technical, operational, and network connectivity risks
+│       └── testing-checklist.md               # Authorized testing checklist for test merchant account
 ```
 
 ---
 
-## 🔒 Confidentiality & Repository Guidelines
+## 🔒 Confidentiality & Hygiene Guidelines
 
-1. **Private Repository:** This repository (`Comradewilliam/ewa`) is strictly private. Do not publish or expose proprietary endpoints, internal logic, or PII.
-2. **Reference Materials Policy:** Authentic production captures (HAR files, desktop screenshots, dumps) and prototype archives must remain in local read-only reference storage and must **never** be committed or pushed to GitHub.
+1. **Private Repository:** This repository (`Comradewilliam/ewa`) is private. All personal data, customer records, phone numbers, and credentials must be redacted.
+2. **Reference Materials Policy:** Authentic production captures (HAR files, desktop screenshots) and reference archives must remain in local read-only reference storage and must **never** be committed or pushed to GitHub.
 3. **Branching Strategy:**
-   - `main`: Production-ready releases and approved architectural baselines.
-   - `discovery/technical-discovery`: Documentation, discovery artifacts, and API contracts.
-   - `feature/*`: Modular implementation branches (authorized upon discovery completion).
+   - `main`: Release baseline.
+   - `discovery/technical-discovery`: Discovery documentation and API contract reviews.
+   - `feature/*`: Modular implementation branches (authorized only after engineering review).
 
 ---
 
-## 🚦 Current Project Status: Discovery Phase (Task 001)
+## 🚦 Project Status: Discovery Review (Task 001.1)
 
-The technical discovery phase is complete. Application implementation will proceed following official engineering lead authorization and client API specification alignment.
+Technical discovery documentation has been reviewed and corrected to align with strict evidence classification standards. Application implementation will begin only after official authorization and receipt of the production API documentation.

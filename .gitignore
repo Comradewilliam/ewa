@@ -31,17 +31,15 @@ migrate_working_dir/
 /build/
 
 # Android related
-**/android/**/gradle-wrapper.jar
 **/android/.gradle
 **/android/captures/
-**/android/gradlew
-**/android/gradlew.bat
 **/android/local.properties
 **/android/**/GeneratedPluginRegistrant.java
 
-# Sensitive & Secret Files
-*.env
-*.env.*
+# Environment and Secret Files (Protect secrets, allow template)
+.env
+.env.*
+!.env.example
 *.jks
 *.keystore
 *.key
@@ -49,7 +47,7 @@ migrate_working_dir/
 credentials.json
 google-services.json
 
-# Discovery, Prototype & Reference Blacklist (Strictly Prohibited from Git)
+# Discovery, Prototype & Reference Blacklist (Strictly Prohibited from Repository)
 *.har
 *.sqlite
 *.sqlite3

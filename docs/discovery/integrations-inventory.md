@@ -2,36 +2,45 @@
 
 ## 1. Document Scope
 
-This document details all external third-party services, APIs, gateways, and hardware integrations identified across the eWarrant reference assets.
+This document catalogs existing external integrations observed on the hosted eWarrant website and records proposed mobile integrations for client review.
+
+A strict distinction is maintained between:
+- **Existing Website Integrations:** Confirmed via network captures, screenshots, or extracted frontend code.
+- **Proposed Mobile Considerations:** Concepts submitted for client confirmation, not currently part of the approved initial scope.
 
 ---
 
-## 2. Integrations Inventory
+## 2. Existing Website Integrations (Observed)
 
-| Service / Gateway | Category | Integration Purpose | Observed Evidence | Mobile Adaptation Strategy |
-| :--- | :--- | :--- | :--- | :--- |
-| **Tanzanian SMS Gateway** (Beem / NextSMS or similar) | Telecommunications | Automated SMS dispatch for new warranty links, expiry notices, and marketing broadcasts. | HAR 3 (`/api/sms/logs`), phone format `255XXXXXXXXX`, sender ID approval rules. | Handled server-side by eWarrant backend. Mobile app triggers dispatches via backend REST APIs. |
-| **Meta WhatsApp Cloud API** | Messaging | Automated WhatsApp messaging delivering digital certificates and warranty documents. | `pages/business/whatsapp`, Screenshot 22, metadata description. | Handled server-side. Mobile app provides deep-linking to launch local WhatsApp client (`https://wa.me/`) for direct customer communication. |
-| **Tanzanian Mobile Money Gateways** (M-Pesa, Tigo Pesa, Airtel Money, Halopesa) | Payments & Billing | Payment processing for Warrant Credits top-up and monthly subscription packages in Tanzanian Shillings (TZS). | `credits.php`, Screenshots 16, 17, 18, pricing in TZS. | Integrate backend STK Push / USSD Push for seamless in-app payment authorization directly on user's phone. |
-| **Google Contacts API** | CRM / Address Book | Bulk import of merchant address book contacts into eWarrant customer directory. | Screenshots 26, 27 (`/pages/business/google-contacts`). | Implement native Android contact picker using `flutter_contacts` / `contacts_service` (permission `READ_CONTACTS`) as a faster, more reliable alternative to web OAuth. |
-| **Camera Hardware Scanner** | Device Hardware | Optical barcode and QR code scanning for physical serial numbers, IMEI tags, and warranty certificates. | `create-warrant.php` (`html5-qrcode`), Screenshot 32. | Use `mobile_scanner` (Google ML Kit Barcode Scanning) on Android for sub-100ms hardware camera recognition. |
-| **Thermal Receipt Printers** | Hardware Peripheral | 58mm / 80mm ESC/POS Bluetooth receipt printing for point-of-sale transactions. | Screenshot 31 (Invoices & Receipts). | Support Bluetooth ESC/POS printing via `esc_pos_utils` / `blue_thermal_printer` for retail counters. |
-| **Google Tag Manager / Analytics** | Product Analytics | Web visitor analytics and conversion tracking. | HAR 1, 2, 3 (Measurement ID `G-H25DBNPDBY`). | Implement Firebase Analytics / Google Analytics for mobile app event tracking. |
-| **Google Fonts (Barlow)** | Typography & UI | Brand font family across all headings and interfaces. | Extracted CSS, HAR font downloads (`barlow.woff2`). | Bundle official TrueType/OpenType `Barlow` font assets locally in the Flutter `assets/fonts/` directory. |
-| **QR Code Generation** | Cryptography / Imaging | Dynamic generation of scannable QR verification matrices. | `verify.php`, `qr.png`, `api.qrserver.com`. | Generate QR codes entirely client-side using `qr_flutter` (zero network dependency and instantaneous rendering). |
-| **PDF Generation Engine** | Document Rendering | Digital warranty certificate and invoice receipt PDF generation. | `warranty_10860_20261111.pdf`, Screenshot 31. | Support viewing via `flutter_pdfview` and client-side rendering via `pdf` package or streaming backend PDF bytes. |
+| Service / Integration | Observed Role on Website | Evidence Source | Classification |
+| :--- | :--- | :--- | :--- |
+| **SMS Gateway (Provider Unconfirmed)** | Dispatches automated warranty notification links and bulk SMS messages to Tanzanian numbers (`255XXXXXXXXX`). Specific provider is unconfirmed. | HAR 3 (`/api/sms/logs`), Screenshot 1 | **HAR Confirmed** (Activity confirmed; specific provider unknown). |
+| **Meta WhatsApp Cloud API** | Delivers automated digital warranty certificate links via WhatsApp messaging. | Screenshot 22 (`/pages/business/whatsapp`) | **Visually Observed** |
+| **Mobile Money & Card Payments (Gateway Unconfirmed)** | Processes credit package top-ups in Tanzanian Shillings (TZS). Specific aggregator/gateway is unconfirmed. | Screenshots 16, 17, 18, `credits.php` | **Visually Observed** (Payment UI observed; gateway backend contract unknown). |
+| **Google Contacts API (Web OAuth)** | Allows merchants to connect a Google Account to import contact lists into their eWarrant customer directory. | Screenshots 26, 27 (`/pages/business/google-contacts`) | **Visually Observed** |
+| **Google Tag Manager / Analytics** | Web user analytics tracking. | HAR 1, 2, 3 (Measurement ID `G-H25DBNPDBY`) | **HAR Confirmed** |
+| **Google Fonts (Barlow)** | Brand font typography across all screens. | Extracted CSS, HAR font downloads | **HAR Confirmed** |
+| **QR Code Verification Generation** | Dynamic generation of scannable QR verification matrices. | `verify.php`, `qr.png` | **Extracted Frontend Reference** |
+| **PDF Certificate Generation** | Generation of downloadable warranty certificate and invoice documents. | Screenshot 31, PDF artifact | **Visually Observed** |
 
 ---
 
-## 3. Critical Integration Boundaries
+## 3. Proposed Mobile-Specific Considerations (Pending Review)
 
-1. **Server-Side Owned Integrations:**
-   - SMS Gateway routing, message queueing, and telco carrier compliance.
-   - WhatsApp Cloud API webhook listeners and token renewals.
-   - Mobile Money payment webhooks (callback listener updating merchant credit balances).
-2. **Client-Side Owned Integrations (Mobile App):**
-   - Device camera capture for QR & Barcode decoding (Google ML Kit).
-   - Local device contact book access (`READ_CONTACTS`).
-   - Bluetooth peripheral discovery and thermal printer communication.
-   - Secure token storage in Android hardware keystore.
-   - Local document sharing via Android Intent share sheets.
+The following capabilities are technical suggestions for mobile execution and **are not approved initial requirements**:
+
+| Proposed Capability | Proposed Mobile Purpose | Current Status | Client Decision Required |
+| :--- | :--- | :--- | :--- |
+| **Hardware Camera Scanner (`mobile_scanner`)** | Scan physical serial numbers, IMEI tags, and warranty QR codes using device camera. | **Proposed Initial Addition** | Confirm camera scanner is desired for counter efficiency. |
+| **Native Device Contact Picker** | Import contacts directly from the device's local phonebook (`READ_CONTACTS`) as an alternative or complement to Google Contacts web OAuth. | **Optional Idea (Post-MVP)** | Client confirmation needed whether cloud Google Contacts or native contacts is preferred. |
+| **Bluetooth Thermal Receipt Printing** | Direct ESC/POS printing for physical 58mm/80mm counter receipts. | **Optional Future Enhancement** | Not part of approved initial scope. To be evaluated if requested. |
+| **Biometric Authentication (`local_auth`)** | Fingerprint / Face Unlock for session resumption. | **Optional Future Enhancement** | Not part of approved initial scope. |
+| **Firebase Cloud Messaging (FCM)** | Push notifications replacing background polling. | **Optional Future Enhancement** | To be evaluated after core REST API integration is established. |
+
+---
+
+## 4. Unknown Integration Contracts for Client Confirmation
+
+1. **SMS Gateway API Contract:** What triggers SMS dispatch on warrant creation (automatic backend event or client API call)?
+2. **Mobile Money Payment Gateway Contract:** What is the technical mechanism for mobile credit top-up (backend STK Push vs in-app webview checkout)?
+3. **Google Contacts Sync Backend:** Is the Google Contacts OAuth flow handled entirely server-side, or does the mobile app interact with Google APIs directly?

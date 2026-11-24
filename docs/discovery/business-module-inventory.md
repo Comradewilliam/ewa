@@ -2,49 +2,63 @@
 
 ## 1. Executive Summary
 
-Based on authentic production captures, extracted application assets, and network traffic analysis, this document details the **14 core business modules** comprising the eWarrant platform.
+This document details the **14 core business modules** identified on the eWarrant platform.
 
 Each module is defined by its:
 - Business Objective
-- Verified Functionality & Workflows
-- Observed Data Entities & Attributes
-- User Roles & Access Rules
-- Integration Dependencies
-- Open Production Inquiries
+- Observed Functionality & Workflows
+- Observed Data Attributes
+- User Role Access Rules
+- Evidence Classification using the 6 standardized project classes
+- Open Technical Inquiries
 
 ---
 
-## 2. Business Modules Matrix
+## 2. Confirmed Project Business Requirements
+
+1. **Native Android Application:** Built using Flutter (Dart 3.x).
+2. **Authenticated Users:** Business Owners and Cashiers / Employees.
+3. **Backend & Database:** Reuses the existing production eWarrant backend and shared database. Existing website accounts must work in the app.
+4. **Mandatory Internet:** Internet connectivity is required at all times. No offline database synchronization is supported.
+5. **Business Scope:** All relevant existing website business functionalities are intended to be supported in the app.
+6. **No Separate Customer App:** No customer login application is required.
+7. **Public Warranty Verification:** Unauthenticated public warranty verification remains accessible via QR code / web verification.
+8. **Owner Authority:** Business Owners have full business access across all modules.
+9. **Optional Cashiers:** Cashiers are optional staff members with assigned store permissions.
+
+---
+
+## 3. Business Modules Matrix
 
 ```mermaid
 flowchart TD
     subgraph Core["Core Operations"]
-        M1[M01: Authentication & Session]
-        M2[M02: Dashboard & Intelligence]
-        M3[M03: Warranty Lifecycle]
-        M4[M04: Public QR Verification]
+        M1["M01: Authentication & Session"]
+        M2["M02: Dashboard & Intelligence"]
+        M3["M03: Warranty Lifecycle"]
+        M4["M04: Public QR Verification"]
     end
 
     subgraph Commerce["Inventory & Commerce"]
-        M5[M05: Stock & Inventory]
-        M6[M06: Sales & Invoicing]
-        M7[M07: Customer Relationship]
+        M5["M05: Stock & Inventory"]
+        M6["M06: Sales & Invoicing"]
+        M7["M07: Customer CRM"]
     end
 
-    subgraph Operations["Multi-Store & Staff"]
-        M8[M08: Multi-Store & Branches]
-        M9[M09: Cashiers & Staff]
+    subgraph Staff["Multi-Store & Staff"]
+        M8["M08: Multi-Store & Branches"]
+        M9["M09: Cashiers & Staff"]
     end
 
     subgraph Messaging["Communications"]
-        M10[M10: Bulk SMS Engine]
-        M11[M11: WhatsApp Cloud API]
+        M10["M10: Bulk SMS Engine"]
+        M11["M11: WhatsApp Cloud API"]
     end
 
-    subgraph Billing["Finances & Governance"]
-        M12[M12: Credits & Subscriptions]
-        M13[M13: Reports & Financials]
-        M14[M14: Settings & Terms]
+    subgraph Governance["Finances & Governance"]
+        M12["M12: Credits & Subscriptions"]
+        M13["M13: Reports & Analytics"]
+        M14["M14: Settings & Terms"]
     end
 
     M1 --> M2
@@ -64,180 +78,186 @@ flowchart TD
 
 ---
 
-## 3. Module Specifications
+## 4. Module Specifications
 
-### Module 01: Authentication & Identity Management
-- **Description:** Entry point for Business Owners and Cashiers. Authenticates users using Tanzanian phone numbers and passwords.
-- **Verified Workflows:**
-  - Phone + Password login (`/api/auth/login`).
-  - Business Owner registration with onboarding promo of 50 credits (`/api/auth/register`).
-  - Forgot password request via SMS OTP or reset link (`/forgot-password`).
+### Module 01: Authentication & Session Management
+- **Objective:** Authenticate Business Owners and Cashiers to access their business account.
+- **Observed Workflows:**
+  - Web login with phone number and password (`/login`).
+  - Business Owner registration (`/register`).
+  - Forgot password request via phone number (`/forgot-password`).
   - Session termination (`/api/auth/logout`).
-- **Verified Entities:** User ID, Phone, Password Hash, Role (`business_owner` | `cashier`), Business ID, Store Scope, Active Token/Cookie.
-- **Role Permissions:** Public (unauthenticated), Business Owner, Cashier.
-- **Mobile Considerations:** Must implement token-based authentication (Bearer JWT) with refresh capability and biometric device lock.
+- **Observed Attributes:** Phone number, Password, Full Name, Business Name, Region, Role (`business_owner` | `cashier`).
+- **Role Permissions:** Business Owner & Cashier.
+- **Evidence Classification:** **Visually Observed** (Screenshots) & **Extracted Frontend Reference** (`login.html`, `app.js`).
+- **Open Inquiries:** Mobile authentication contract (JWT vs API Key vs Session Token) is **Unknown / Requires Verification**.
 
 ---
 
 ### Module 02: Dashboard & Executive Intelligence
-- **Description:** Real-time operational cockpit summarizing business performance across branches.
-- **Verified Workflows:**
+- **Objective:** Summarize business performance, warranty volume, and sales across stores.
+- **Observed Workflows:**
   - Date range filtering (`Today`, `Yesterday`, `This Month`, `Last Month`, `This Year`, `All Time`, Custom).
-  - Store branch scoping (`All Stores` or specific Store ID via `/api/context/active-store`).
-  - Live metric visualization: Active Warrants, Recorded Sales, Issued Warrants, Credits Balance.
+  - Store branch scoping (`All stores` or specific store ID).
+  - Key metrics: Active Warrants, Recorded Sales, Issued Warrants, Remaining Credits.
   - Financial summary breakdown.
-  - Zero-credit alert modal triggers when balance reaches 0.
-- **Observed Data Points:** Active warrant count, today's revenue (TZS), credit balance, recent dispatches.
-- **Role Permissions:** Business Owners see aggregate or branch data; Cashiers see data scoped strictly to their assigned branch.
+  - Zero-credit alert dialog triggers when balance is 0.
+- **Observed Attributes:** Active warrant count, today's sales (TZS), credit balance, recent transactions.
+- **Role Permissions:** Business Owner sees global or branch data; Cashier sees branch-scoped data.
+- **Evidence Classification:** **Visually Observed** (Screenshots 33, 34, 35) & **HAR Confirmed** (HAR 2).
 
 ---
 
 ### Module 03: Warranty Lifecycle Management
-- **Description:** Core value proposition of eWarrant. Digital warranty issuance, serial number tracking, certificate generation, and lifecycle monitoring.
-- **Verified Workflows:**
-  - Single-page warrant creation form (`/pages/business/create-warrant`).
-  - Product catalog autocomplete and price lookup (`/api/products/search`).
-  - Customer phone number autocomplete and auto-association (`/api/customers/search`).
-  - Barcode and IMEI optical scanning via device camera.
-  - Credit deduction per issued warrant certificate.
-  - Automated SMS and WhatsApp dispatch containing digital certificate link.
-  - PDF warranty certificate generation.
-  - Warranty list browsing, search, and status tracking (`Active`, `Expired`, `Void`).
-- **Observed Data Points:** Certificate No, Hash Code (clean URL slug), Product Name, Price (TZS), Quantity, Serial Number / IMEI, Customer Name, Customer Phone, Customer Region, Issue Date, Expiry Date, Warranty Period ID, Terms ID, Store ID, Cashier/User ID.
-- **Role Permissions:** Both Business Owners and Cashiers can issue and view warrants.
+- **Objective:** Issue, track, search, and verify digital warranty certificates.
+- **Observed Workflows:**
+  - Warranty issuance form (`/pages/business/create-warrant`).
+  - Product catalog autocomplete and price lookup.
+  - Customer phone autocomplete and profile linkage.
+  - Camera optical scanning for serial numbers and IMEI codes.
+  - One warrant credit deducted per issuance.
+  - Automated SMS notification dispatched with certificate link.
+  - Warranty directory browsing, search, and status filtering (`Active`, `Expired`, `Void`).
+- **Observed Attributes:** Certificate No, Hash Code, Product Name, Price (TZS), Quantity, Serial Number / IMEI, Customer Name, Customer Phone, Customer Region, Issue Date, Expiry Date, Warranty Period, Terms.
+- **Role Permissions:** Both Business Owners and Cashiers can issue and view warranties.
+- **Evidence Classification:** **Visually Observed** (Screenshots 32, 33) & **Extracted Frontend Reference** (`create-warrant.php`, `app.js`).
 
 ---
 
 ### Module 04: Public QR Warranty Verification
-- **Description:** Consumer-facing warranty validation interface accessible without logging in. Protects consumers against counterfeit goods and unauthorized claims.
-- **Verified Workflows:**
-  - Clean URL lookup (`https://ewarrant.co.tz/{hash_code}`).
-  - QR Code optical scanning from physical receipts, products, or packaging.
-  - Renders digital warranty certificate with business branding, product photo/specs, IMEI number, issue/expiry dates, validity status, and store warranty policies.
-  - Customer review submission directly from the certificate page.
-- **Observed Data Points:** Hash Code, Business Name, Business Phone, Product Name, Serial/IMEI, Customer Name, Issue Date, Expiry Date, Status (`Active`, `Expired`), Warranty Terms text.
-- **Role Permissions:** Public access (no login required).
+- **Objective:** Enable consumers and verification agents to validate warranty authenticity without an account.
+- **Observed Workflows:**
+  - Access via short link URL (`https://ewarrant.co.tz/{hash_code}`) or QR code scan.
+  - Displays certificate details: merchant branding, product name, serial/IMEI, customer name/phone, validity dates, active status badge, and warranty terms.
+  - Allows customer to submit a review/rating.
+- **Observed Attributes:** Hash Code, Business Name, Product Name, Serial/IMEI, Customer Name, Issue Date, Expiry Date, Status (`Active`, `Expired`), Terms text.
+- **Role Permissions:** **Public Unauthenticated Service** (Not an authenticated application role).
+- **Evidence Classification:** **Visually Observed** (Screenshot) & **HAR Confirmed** (HAR 3 short link).
 
 ---
 
 ### Module 05: Stock & Inventory Management
-- **Description:** Product tracking, inventory counts, and stock movement across store locations.
-- **Verified Workflows:**
-  - Stock Dashboard (`/pages/business/stock-dashboard`).
-  - Product catalog listing with stock levels per branch.
-  - Low stock warning badges.
-  - Barcode lookup for inventory counting.
-  - Stock adjustments (Stock In / Stock Out).
-- **Observed Data Points:** Product ID, SKU/Barcode, Product Name, Category, Purchase Price, Selling Price, Current Stock Qty, Min Stock Alert Level, Store ID.
-- **Role Permissions:** Business Owner has full read/write; Cashier has read/adjust permissions scoped to assigned store.
+- **Objective:** Monitor product inventory levels and track stock across branches.
+- **Observed Workflows:**
+  - Stock Dashboard view (`/pages/business/stock-dashboard`).
+  - Product catalog with stock counts per store.
+  - Low stock warning indicators.
+  - Barcode search for items.
+  - Stock adjustment controls.
+- **Observed Attributes:** Product ID, SKU/Barcode, Product Name, Category, Price, Current Stock Qty, Store ID.
+- **Role Permissions:** Business Owner has full management; Cashier access requires live testing verification.
+- **Evidence Classification:** **Visually Observed** (Screenshot 30) & **Extracted Frontend Reference** (`dashboard.html`).
 
 ---
 
 ### Module 06: Sales & Invoicing
-- **Description:** Point-of-sale transaction recording and receipt issuance linked with warranty creation.
-- **Verified Workflows:**
+- **Objective:** Record point-of-sale transactions and generate invoices/receipts.
+- **Observed Workflows:**
   - Quick sale recording modal (`/pages/business/sales?quick_sale=1`).
-  - Invoice generation (`/pages/business/invoices`).
+  - Invoice directory (`/pages/business/invoices`).
   - Payment status tracking (`Paid`, `Pending`, `Partial`).
-  - Thermal receipt printing and PDF invoice download.
-- **Observed Data Points:** Invoice ID, Customer ID, Store ID, Items List (Product, Qty, Unit Price, Subtotal), Total Amount, Payment Method (Cash, Mobile Money, Bank), Payment Status, Date.
+  - PDF receipt generation.
+- **Observed Attributes:** Invoice ID, Customer ID, Store ID, Items, Total Amount (TZS), Payment Method, Payment Status, Date.
 - **Role Permissions:** Both Business Owners and Cashiers can record sales.
+- **Evidence Classification:** **Visually Observed** (Screenshot 31).
 
 ---
 
 ### Module 07: Customer Relationship Management (CRM)
-- **Description:** Merchant customer directory automatically updated with every warranty issued or sale made.
-- **Verified Workflows:**
+- **Objective:** Maintain a customer directory linked to sales and warranties.
+- **Observed Workflows:**
   - Customer directory browsing and search (`/pages/business/customers`).
-  - Automatic customer profile creation or update on warrant issuance by phone number.
-  - Customer purchase history and active warranty certificates.
-  - Google Contacts bulk import via OAuth / contacts file (`/pages/business/google-contacts`).
-- **Observed Data Points:** Customer ID, Full Name, Phone Number, Region, Notes, Total Warrants, Total Spent (TZS), Created Timestamp.
-- **Role Permissions:** Business Owners have full view; Cashiers see customers associated with their store transactions.
+  - Automatic customer profile creation or update upon warrant issuance.
+  - Customer profile detail view showing warranty history.
+  - Google Contacts import view (`/pages/business/google-contacts`).
+- **Observed Attributes:** Customer ID, Full Name, Phone Number, Region, Notes, Total Warrants, Total Spent (TZS).
+- **Role Permissions:** Business Owners have full access; Cashiers can search and add customers during transactions.
+- **Evidence Classification:** **Visually Observed** (Screenshots 28, 29).
 
 ---
 
 ### Module 08: Multi-Store & Branch Operations
-- **Description:** Multi-location business management allowing retail chains to manage multiple branches under one merchant umbrella.
-- **Verified Workflows:**
-  - Store listing and branch registration (`/pages/business/stores`).
-  - Global store switcher dropdown affecting all dashboard queries and table filters (`/api/context/active-store`).
-  - Independent stock and cashier allocations per branch.
-- **Observed Data Points:** Store ID, Business ID, Store Name, Location/Address, Region, Contact Phone, Status.
+- **Objective:** Manage multiple physical store branches under a single merchant umbrella.
+- **Observed Workflows:**
+  - Store listing and branch configuration (`/pages/business/stores`).
+  - Active store switcher affecting data queries across the platform (`/api/context/active-store`).
+- **Observed Attributes:** Store ID, Business ID, Store Name, Address, Region, Contact Phone, Status.
 - **Role Permissions:** Business Owner only.
+- **Evidence Classification:** **Visually Observed** (Screenshot 11) & **Extracted Frontend Reference** (`app.js`).
 
 ---
 
-### Module 09: Cashier & Staff Management
-- **Description:** Staff authorization and delegation system for counter employees.
-- **Verified Workflows:**
+### Module 09: Cashiers & Staff Management
+- **Objective:** Manage staff accounts for counter operations.
+- **Observed Workflows:**
   - Cashier account creation (`/pages/business/cashiers`).
   - Store branch assignment (single store or multiple stores).
-  - Granular permission flags (e.g. Can issue warrants, Can view stock, Can record sales).
-  - Cashier password reset and status toggles (`Active`, `Suspended`).
-- **Observed Data Points:** Cashier ID, Name, Phone Number, Assigned Stores List, Status, Created Date.
+  - Status toggles (`Active`, `Suspended`).
+- **Observed Attributes:** Cashier ID, Name, Phone Number, Assigned Stores, Status, Created Date.
 - **Role Permissions:** Business Owner only.
+- **Evidence Classification:** **Visually Observed** (Screenshot 24) & **Client Confirmed** (Cashiers are optional).
 
 ---
 
 ### Module 10: Bulk SMS Communications
-- **Description:** Integrated SMS messaging system for warranty notifications, promotional broadcasts, and customer engagement.
-- **Verified Workflows:**
-  - Campaign composer with recipient segment targeting (`/pages/business/sms`).
-  - SMS template management with dynamic variables (`/pages/business/sms-templates`).
-  - Custom 11-character Sender ID application (`/pages/business/sender-id`).
-  - Live SMS dispatch audit logs with delivery status (`/pages/business/sms-logs`).
-  - SMS credit purchase and balance monitoring.
-- **Observed Data Points:** SMS Log ID, Business ID, Store ID, Phone Number, Message Body, Purpose (`Warrant`, `Broadcast`), Credits Cost, Delivery Status (`sent`, `failed`), Timestamp.
+- **Objective:** Send broadcast SMS campaigns and automated warranty dispatch notices.
+- **Observed Workflows:**
+  - Campaign composer with audience selector (`/pages/business/sms`).
+  - SMS template management (`/pages/business/sms-templates`).
+  - Alphanumeric Sender ID request form (`/pages/business/sender-id`).
+  - Live dispatch logs with delivery status (`/pages/business/sms-logs`).
+- **Observed Attributes:** SMS Log ID, Phone Number, Message Body, Purpose (`Warrant`, `Broadcast`), Status (`sent`, `failed`), Timestamp.
 - **Role Permissions:** Business Owner only (Cashiers trigger automated warranty SMS only).
+- **Evidence Classification:** **Visually Observed** (Screenshots 1, 2, 3, 23) & **HAR Confirmed** (`/api/sms/logs` in HAR 3).
 
 ---
 
 ### Module 11: WhatsApp Cloud API Integration
-- **Description:** Direct WhatsApp notifications delivering digital warranty links and customer alerts.
-- **Verified Workflows:**
-  - Meta WhatsApp Cloud API connection status (`/pages/business/whatsapp`).
-  - Automated post-warranty dispatch trigger via WhatsApp template.
-  - Delivery receipt monitoring.
-- **Observed Data Points:** WhatsApp Account ID, Phone Number ID, Template Name, Delivery Status.
+- **Objective:** Deliver digital warranty links via WhatsApp business messaging.
+- **Observed Workflows:**
+  - WhatsApp Cloud API connection status card (`/pages/business/whatsapp`).
+  - Automated message dispatch toggles.
+- **Observed Attributes:** Account status, connected number, template toggles.
 - **Role Permissions:** Business Owner only.
+- **Evidence Classification:** **Visually Observed** (Screenshot 22).
 
 ---
 
 ### Module 12: Credits, Billing & Subscriptions
-- **Description:** Monetization and usage quota engine. Merchants purchase Warrant Credits and SMS Credits to issue certificates and send notifications.
-- **Verified Workflows:**
-  - Credit balance display across all pages.
+- **Objective:** Manage Warrant and SMS credit quotas and purchase credit packages.
+- **Observed Workflows:**
+  - Credit balance display across the platform.
   - Buy Warrant Credits top-up (`/pages/business/credits`).
-  - Subscription / Credit Packages tier comparison (`/pages/business/subscriptions`).
-  - Mobile Money payment processing (M-Pesa, Tigo Pesa, Airtel Money, Halopesa).
-  - Out of credits blocking modal (`#zeroCreditsModal`).
+  - Package comparison table (`/pages/business/subscriptions`).
   - Payment history ledger (`#ew-payment-history`).
-- **Observed Data Points:** Credit Balance, Package ID, Package Name, Price (TZS), Payment Reference, Payment Method, Status, Timestamp.
+  - Zero-credits blocking modal (`#zeroCreditsModal`).
+- **Observed Attributes:** Credit Balance, Package ID, Package Name, Price (TZS), Payment Status, Timestamp.
 - **Role Permissions:** Business Owner only.
+- **Evidence Classification:** **Visually Observed** (Screenshots 16, 17, 18, 19).
 
 ---
 
 ### Module 13: Financials, Analytics & Reporting
-- **Description:** Historical business reporting and financial exports.
-- **Verified Workflows:**
-  - Warrant issuance trends and expiration projections (`/pages/business/reports`).
-  - Revenue, average transaction value, and store performance comparisons.
-  - Credit consumption ledger.
-  - CSV / PDF export capabilities.
-- **Observed Data Points:** Aggregated totals, date buckets, branch groupings, payment transactions.
+- **Objective:** Provide sales analytics and historical reporting.
+- **Observed Workflows:**
+  - Warranty issuance trends and expiration projections (`/pages/business/reports`).
+  - Sales totals and store comparisons.
+  - Payment ledger.
+- **Observed Attributes:** Aggregated sales volume, date ranges, branch comparisons.
 - **Role Permissions:** Business Owner only.
+- **Evidence Classification:** **Visually Observed** (Screenshots 13, 14, 15).
 
 ---
 
 ### Module 14: Settings, Terms & Governance
-- **Description:** Business profile configuration, legal disclaimers, and warranty duration definitions.
-- **Verified Workflows:**
-  - Business profile, logo, TIN, and address updates (`/pages/business/profile`).
-  - Custom Warranty Periods configuration (`1 Month`, `6 Months`, `1 Year`, etc.) (`/pages/business/warrant-periods`).
-  - Warranty Terms & Legal Disclaimers editor (`/pages/business/terms`).
-  - Public Profile page customization (`/pages/business/public-profile`).
-  - Support ticketing and WhatsApp help desk (`/pages/business/support`).
-  - Activity audit log review (`/pages/business/activity`).
-- **Observed Data Points:** Profile settings, Duration entries, Terms entries, Audit log records.
+- **Objective:** Configure business profile, warranty periods, and legal terms.
+- **Observed Workflows:**
+  - Business profile and logo configuration (`/pages/business/profile`).
+  - Warranty duration definitions (`/pages/business/warrant-periods`).
+  - Warranty Terms & legal disclaimers editor (`/pages/business/terms`).
+  - Public Profile settings (`/pages/business/public-profile`).
+  - Help & Support view (`/pages/business/support`).
+  - Activity audit log (`/pages/business/activity`).
+- **Observed Attributes:** Profile settings, warranty durations, terms disclaimers, audit records.
 - **Role Permissions:** Business Owner only.
+- **Evidence Classification:** **Visually Observed** (Screenshots 6, 7, 8, 9, 10, 12, 20, 21).
