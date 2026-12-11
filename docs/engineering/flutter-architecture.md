@@ -24,7 +24,7 @@
 | **Networking** | `dio` | Supports custom interceptors (`AuthInterceptor`, `RetryInterceptor` for idempotent GETs, `ErrorInterceptor`), multipart file uploads (logos), and binary downloads (PDF/PNG/CSV). |
 | **Navigation & Guards** | `go_router` | Declarative URL/deep-link routing (`ewarrant.co.tz/...` public QR links) and unified auth/role/permission redirect guards. |
 | **Credential Storage** | `flutter_secure_storage` | Encrypted Android Keystore storage for provisional session tokens/credentials (no plaintext `SharedPreferences` for secrets). |
-| **Connectivity Detection** | `connectivity_plus` | Real-time network state detection to drive non-blocking connectivity banners and guard submissions. |
+| **Connectivity Detection** | `connectivity_plus` + API reachability checks | Detects device network interface state (`Wi-Fi`/`cellular`/`none`) only; **not** treated as proof that `ewarrant.co.tz` is reachable. Paired with real API network-error handling and backend reachability checks. |
 | **Barcode / QR Scanning** | `mobile_scanner` | Fast counter scanning of IMEI/serial barcodes and public warranty QR certificates (with manual text fallback). |
 | **Charts** | `fl_chart` | Lightweight charts for `Reports` breakdowns (`Monthly Warrant Trend`, `Top Products`, etc.). |
 | **Sharing** | `share_plus` | Native Android share sheet for PDF/PNG warranty certificates, invoices, and CSV reports. |
@@ -53,10 +53,10 @@ lib/
 │   │   └── error_mapper.dart           # Maps Dio & HTTP codes cleanly
 │   ├── network/
 │   │   ├── dio_client.dart             # Configured timeouts & JSON/Multipart defaults
-│   │   ├── auth_interceptor.dart       # Provisional header injection + 401 session-clear trigger
+│   │   ├── auth_interceptor.dart       # Provisional header injection + contract-driven 401 handling
 │   │   ├── store_scope_interceptor.dart# Provisional store context header/param injection
 │   │   ├── retry_interceptor.dart      # GET-only exponential backoff (1s, 2s, 4s); NEVER retries POST/PUT/PATCH/DELETE
-│   │   └── connectivity_service.dart   # Connectivity stream provider
+│   │   └── connectivity_service.dart   # Interface state (connectivity_plus) + backend reachability/error signals
 │   ├── permissions/
 │   │   ├── permission_keys.dart        # Constants for the 23 observed Cashier permissions + entitlements
 │   │   └── access_controller.dart      # Evaluates role + permissions + entitlements + visibility flags
@@ -92,32 +92,34 @@ lib/
 ```mermaid
 flowchart LR
     Widget[Screen / Form] --> Controller[Riverpod AsyncNotifier]
-    Controller --> Guard{Online?}
-    Guard -- No --> OfflineErr[Show Connectivity Banner / Retry]
+    Controller --> Guard{Network Interface Available?}
+    Guard -- No --> OfflineErr[Show No-Interface Banner / Retry]
     Guard -- Yes --> Repo[Feature Repository]
     Repo --> Dio[Dio Client]
     Dio --> A[AuthInterceptor - Provisional]
     A --> S[StoreScopeInterceptor - Provisional]
     S --> R[RetryInterceptor - GET Only]
-    R --> E[ErrorInterceptor]
+    R --> E[ErrorInterceptor - Network, 401, 403, 422, 5xx]
     E --> API[eWarrant Backend API]
 ```
 
 ### Key Safeguards
-1. **Provisional `AuthInterceptor`:** Abstracts token vs cookie vs CSRF injection behind a strategy interface. When the backend returns `401 Unauthorized` (as observed in HAR 1), it immediately clears stored credentials, resets `authStateProvider`, and lets `GoRouter` redirect to `/login`.
-2. **Idempotent-Only Retries (`RetryInterceptor`):** Retries **only** `GET` requests (such as `GET /api/notifications/state`, `GET /api/sms/logs`, dashboard KPIs, and lists) up to 3 times on socket timeout/connection reset. All `POST`/`PUT`/`PATCH`/`DELETE` requests bypass retry to avoid duplicate warranty charges, duplicate SMS campaigns, or double USSD payment pushes.
-3. **Validation & Entitlement Mapping (`ErrorInterceptor`):**
-   - `403` distinguishes **permission denied** (Cashier toggle disabled) vs **account entitlement locked** (Stock Dashboard, Public Profile, Sender ID).
-   - `422` / `400` preserves server validation messages (e.g., TZ phone validation message observed at `04:38` in video) to display in field-level UI errors or snackbars.
-4. **Notification Polling Lifecycle:** `AppLifecycleListener` starts `GET /api/notifications/state` polling only when the app is `resumed` and authenticated, pausing automatically in `paused`/`inactive` background states to preserve battery and cellular data.
+1. **Connectivity vs. Backend Reachability (`connectivity_plus`):** `connectivity_plus` only reports whether a device network interface (`Wi-Fi`, `cellular`, `none`) is active—it does **not** prove internet access or that the eWarrant API (`ewarrant.co.tz`) is reachable (captive portals, DNS failures, upstream drops, and server outages still occur). The networking layer relies on real `Dio` network-error handling (timeouts, socket/DNS errors, `5xx`) and explicit backend reachability checks when probing recovery.
+2. **Provisional `AuthInterceptor` (`401` Handling):** Abstracts token vs cookie vs CSRF injection behind a strategy interface. HAR 1 establishes only that `GET /api/notifications/state` returns `401` when unauthenticated (and `200` when authenticated in HAR 2/3); it does not establish that every `401` indicates an expired mobile session. Session expiry, token refresh (if supported), reauthentication, and credential clearing on `401` will strictly follow the official authentication contract.
+3. **Idempotent-Only Retries (`RetryInterceptor`):** Retries **only** `GET` requests (such as `GET /api/notifications/state`, `GET /api/sms/logs`, dashboard KPIs, and lists) up to 3 times on socket timeout/connection reset. All `POST`/`PUT`/`PATCH`/`DELETE` requests bypass retry to avoid duplicate warranty charges, duplicate SMS campaigns, or double USSD payment pushes.
+4. **Validation & Authorization Mapping (`ErrorInterceptor`):**
+   - `403`: Do **not** assume `403` responses distinguish Cashier permission denial from account entitlement restrictions (`Stock Dashboard`, `Public Profile`, `Sender ID`) unless the backend provides distinguishable error codes/payloads. Without distinct backend error codes, treat `403` generically as authorization denial and rely on session/profile/entitlement state for specific UI guidance.
+   - `422` / `400`: Preserves server validation messages (e.g., TZ phone validation message observed at `04:38` in video) to display in field-level UI errors or snackbars.
+5. **Notification Polling Lifecycle:** `AppLifecycleListener` starts `GET /api/notifications/state` polling only when the app is `resumed` and authenticated, pausing automatically in `paused`/`inactive` background states to preserve battery and cellular data.
 
 ---
 
 ## 5. Role & Capability-Based Routing (`GoRouter`)
 
-`route_guards.dart` inspects a unified `SessionCapabilities` state returned on login:
+`route_guards.dart` inspects a unified `SessionCapabilities` state populated from the login response or a dedicated session/profile/context endpoint (pending official auth contract):
 - **Unauthenticated Routes:** `/login`, `/register`, `/forgot-password`, `/verify`, `/verify/:code` (always accessible without login).
-- **Owner Shell vs Cashier Shell:**
+- **Owner Shell vs Cashier Shell (`PROPOSED MOBILE UX DESIGN`):**
+  - The 5-tab Business Owner shell, Cashier shell, Operations Hub, and Quick Action Sheet are recommended mobile UX patterns pending prototype approval.
   - Business Owners pass all permission gates (`isOwner == true`), subject only to **entitlement gates** (`hasUnlockedStock`, `hasActiveSubscription`, `canRequestSenderId`) and optional sidebar settings (`showWarrantProductsMenu`).
   - Cashiers access only routes matching their assigned permission keys (e.g., `create_warrant`, `view_warrants`, `view_invoices`, `send_marketing_sms`, etc.) and have buying price/profit UI masked unless `showBuyingPriceToCashiers` / `showProfitToCashiers` are enabled (`REQUIRES CLIENT CONFIRMATION`).
 
@@ -128,6 +130,6 @@ flowchart LR
 | Layer | Scope | Tooling | Pre-API Mockability |
 |---|---|---|---|
 | **Unit Tests** | Domain validators (TZ phone formatting, 11-char Sender ID rule, SMS 160-char credit calculation), DTO parsers (matching HAR 2 & 3 schemas first), `AccessController` permission matrix across all 23 switches. | `flutter_test`, `mocktail` | Full (before backend docs) |
-| **Provider / State Tests** | `Riverpod` `ProviderContainer` overrides testing `AsyncValue` loading/error/retry, single-flight mutation locking, `401` forced logout, store context changes. | `flutter_test`, `riverpod` | Full |
-| **Widget Tests** | Form validation, `EwEntitlementGateCard`, `EwConnectivityBanner`, Cashier 23-switch grouped UI, `Merge Stores` confirmation gate (`MERGE`). | `flutter_test` | Full |
-| **API Contract & Integration Tests** | Live staging tests against official REST endpoints once client supplies credentials: Login (Owner + Cashier), Store switch, Warrant issue + credit deduction, `GET /api/sms/logs`, Public QR verification. | `integration_test`, `dio` test suite | **Blocked until P0 client deliverables** |
+| **Provider / State Tests** | `Riverpod` `ProviderContainer` overrides testing `AsyncValue` loading/error/retry, single-flight mutation locking, contract-defined `401` handling, network reachability failures, store context changes. | `flutter_test`, `riverpod` | Full (P1 Foundation; unblocked) |
+| **Widget Tests** | Form validation, `EwEntitlementGateCard`, `EwConnectivityBanner`, Cashier 23-switch grouped UI, `Merge Stores` confirmation gate (`MERGE`). | `flutter_test` | Full (P1 Foundation; unblocked) |
+| **API Contract & Integration Tests** | Live staging tests against official REST endpoints once client supplies specs & test resources: Login (Owner + Cashier), multi-store switching (requires multi-store data), unlocked Stock workflows (requires unlocked Stock Dashboard), Warrant issue + credit deduction (requires testing credits), `GET /api/sms/logs`, Public QR verification. | `integration_test`, `dio` test suite | **Blocked on official API/auth specs & module test prerequisites** |

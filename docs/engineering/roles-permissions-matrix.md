@@ -71,7 +71,7 @@ Directly observed on `/pages/business/profile` (`06:26`):
 | Capability | Business Owner | Cashier / Employee | Evidence & Unknowns |
 |---|---|---|---|
 | **Manage Stores (`Add Store`, `Merge Stores`)** | Full (`VIDEO DIRECTLY OBSERVED`) | No switch in 23-permission list (`INFERRED` Owner-only) | **`REQUIRES CLIENT CONFIRMATION`** |
-| **Manage Cashiers (`+ Add Cashier`, toggle 23 switches)** | Full (`VIDEO DIRECTLY OBSERVED`) | No switch in 23-permission list (`INFERRED` Owner-only) | **`REQUIRES CLIENT CONFIRMATION`** |
+| **Manage Cashiers (`+ Add Cashier`, toggle 23 switches)** | Full (`VIDEO DIRECTLY OBSERVED` for existing row toggles; `+ Add Cashier` creation modal **`NOT VISIBLE`**) | No switch in 23-permission list (`INFERRED` Owner-only) | **`REQUIRES CLIENT CONFIRMATION`** |
 | **Store Context Scope** | Global (`All stores`) or any specific store | Assigned store(s) only: locked if 1 store, selectable subset if >1 store (`FRONTEND SOURCE REFERENCE`: `app.js` L164–263) | **Backend enforcement `UNKNOWN` / `REQUIRES CLIENT CONFIRMATION`** |
 | **Customer Directory / Google Contacts / WhatsApp / Reviews / Support / Warrant Periods / Sender ID / Public Profile** | Full (subject to account entitlements) | No explicit toggle among the 23 switches for Customers, Google Contacts, Reviews, WhatsApp, Support, Periods, Sender ID, or Public Profile | **Cashier accessibility for non-toggled modules is `NOT VISIBLE` / `REQUIRES CLIENT CONFIRMATION`** |
 
@@ -81,4 +81,4 @@ Directly observed on `/pages/business/profile` (`06:26`):
 
 For the Flutter app:
 - **Never treat UI route hiding or disabled switches as security.** The backend must enforce all 23 permission keys, `buying_price`/`profit` field redaction, store ID scoping, and entitlement checks on every API endpoint.
-- The login/session API response must return **exact machine-readable role identifiers, active permission keys (matching the 23 flags), assigned store list, and financial visibility flags** so Flutter's `GoRouter` guards and UI conditional controls reflect server state accurately (`REQUIRES CLIENT CONFIRMATION`).
+- The authentication/session contract must provide **exact machine-readable role identifiers, active permission keys (matching the 23 flags), assigned store list, and financial visibility flags**—either in the login response OR via a dedicated session/profile/context endpoint if supported by the backend (`REQUIRES CLIENT CONFIRMATION`).

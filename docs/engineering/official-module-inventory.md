@@ -71,26 +71,30 @@ Direct inspection of both the 2026-11-11 production screenshots and the 2026-11-
 - **Known Dependencies:** Sufficient Warrant/Invoice credits (`> 0`); configured Warrant Periods & Default Terms; optional store scope; mandatory internet.
 - **Mobile Implementation Considerations:** Card list instead of 13-column table; hardware camera barcode/IMEI scanner (`mobile_scanner`) with manual fallback; strict single-flight submit lock to prevent duplicate credit deduction; native PDF/PNG share sheet.
 - **Required Backend API Operations:** Paginated list/filter/search warrants, get warrant detail, create warrant, update/void warrant, download PDF/PNG certificate, product & customer autocomplete search.
-- **Evidence Status:** Warrants directory & 6 row action icons **`VIDEO DIRECTLY OBSERVED`** & **`SCREENSHOT OBSERVED`**; `/api/warrants/create`, `/api/products/search`, `/api/customers/search` **`FRONTEND SOURCE REFERENCE`**; Exact REST payloads **`UNKNOWN`**.
+- **Evidence Status:** Warrants directory & 6 row action icons **`VIDEO DIRECTLY OBSERVED`** & **`SCREENSHOT OBSERVED`**; `/api/warrants/create`, `/api/products/search`, `/api/customers/search` **`FRONTEND SOURCE REFERENCE`**; Create modal/submission & auto-SMS dispatch end-to-end **`NOT VISIBLE`** / **`REQUIRES CLIENT CONFIRMATION`**; Exact REST payloads **`UNKNOWN`**.
 
 ### M04 — Public QR Warranty Verification
 - **Business Purpose:** Allow any customer or inspector to verify certificate authenticity via QR code or hash link without logging in, and optionally submit a review.
 - **User Roles:** Public Unauthenticated Service (no customer login app required — **`REQUIRES CLIENT CONFIRMATION`** on public review API).
-- **Main Screens:** Public Verification View (`/{hash_code}` / `/verify` referenced in HAR 3, hero mockup `08:04`, and `Business Settings` review toggle `06:32`).
-- **Available Operations:** Scan QR or open verification URL/code, inspect product/serial/expiry/status/terms, submit service review (when business enables `Allow customers to review service on the public warrant page`).
+- **Main Screens:** Public Verification View (`/{hash_code}` / `/verify` referenced in HAR 3 short link; **actual certificate verification screen was `NOT VISIBLE` in the navigation video**—`08:04` showed only a landing-page hero smartphone mockup, and `06:32` showed only the Business Settings review checkbox).
+- **Available Operations:**
+  - **Public URL/hash evidence:** HAR 3 SMS payload contains `https://ewarrant.co.tz/[REDACTED_HASH]` (`PRODUCTION NETWORK CONFIRMED`), and Warrants tracks `Public Link Opens`.
+  - **Actual certificate verification UI:** **`NOT VISIBLE` / `UNKNOWN`** in video; requires live inspection and backend API confirmation.
+  - **Proposed native camera scanning:** `PROPOSED MOBILE UX DESIGN` / `Client Confirmed` capability (`mobile_scanner` + manual hash/serial lookup).
+  - **Public review submission:** Settings opt-in toggle (`Allow customers to review service on the public warrant page`) observed at `06:32`, and `Reviews` dashboard observed at `01:54`, but public review form UI & submission API are **`NOT VISIBLE` / `UNKNOWN`**.
 - **Related Modules:** M03 (Warrants), M10 (Reviews), M17 (Business Settings & Terms).
 - **Known Dependencies:** Unique certificate hash/URL; public read access.
 - **Mobile Implementation Considerations:** Expose unauthenticated QR scanner & code lookup directly from the Login screen; support deep links (`ewarrant.co.tz/...`).
 - **Required Backend API Operations:** Public unauthenticated certificate lookup by hash/serial; public review submission endpoint (if exposed outside web form).
-- **Evidence Status:** Short link pattern & link-open tracking **`PRODUCTION NETWORK CONFIRMED`** (HAR 3) & **`VIDEO DIRECTLY OBSERVED`** (`Public Link Opens`, `{{verify_url}}`); Review opt-in **`VIDEO DIRECTLY OBSERVED`**; Verification JSON API **`UNKNOWN`**.
+- **Evidence Status:** Short link URL/hash & link-open tracking **`PRODUCTION NETWORK CONFIRMED`** (HAR 3) & **`VIDEO DIRECTLY OBSERVED`** (`Public Link Opens`, `{{verify_url}}`); Review opt-in checkbox **`VIDEO DIRECTLY OBSERVED`** (`06:32`); Actual verification screen, scanner workflow, review submit UI & APIs **`NOT VISIBLE` / `UNKNOWN`**.
 
 ### M05 — Stock Dashboard & Inventory Operations *(Entitlement-Gated)*
 - **Business Purpose:** Manage inventory, stock-in/out, purchases, pre-purchases, sales, pending sales, returns, `Mkeka` sheets, expenses, and transfers.
 - **User Roles:** Business Owner; Cashier permissions visible in `Cashiers` (`View Products`, `View Stock`, `Manage Stock Products`, `View Purchases`, `Approve Pre Purchases`, `View Sales`, `Create Sales`, `Create Returns`, `Manage Expenses`).
 - **Main Screens:** Stock Dashboard (`/pages/business/stock-dashboard` — locked state observed; unlocked sub-views **`NOT VISIBLE`**).
-- **Available Operations:** Gate requires one-time credit purchase to unlock permanently (`VIDEO DIRECTLY OBSERVED`). Sub-modules referenced in UI copy/permissions: Stock & Sales Tracking, Tracking Returns, Pending Sales, Create Mkeka, Purchases, Pre-Purchases, Transfers, Expenses.
+- **Available Operations:** Visible locked-screen copy displays `"Unlock Stock Dashboard for free"` and `"Stock Dashboard ni bure – nunua credits mara moja tu"` (implying a one-time credit purchase unlocks access without subscription fees). Sub-modules referenced in UI copy/permissions: Stock & Sales Tracking, Tracking Returns, Pending Sales, Create Mkeka, Purchases, Pre-Purchases, Transfers, Expenses.
 - **Related Modules:** M03 (Warrants), M06 (Invoices), M08 (Warrant Products), M13 (Credits), M18 (Stores).
-- **Known Dependencies:** Account must have purchased any SMS, Warrant, or WhatsApp credit at least once (`VIDEO DIRECTLY OBSERVED` & `SCREENSHOT OBSERVED`).
+- **Known Dependencies:** Exact backend unlock entitlement rule (minimum quantity, qualifying credit/package types, and whether adjustment credits qualify) is **`UNKNOWN / REQUIRES CLIENT CONFIRMATION`**. Do not invent or assume a mechanism beyond the visible UI copy.
 - **Mobile Implementation Considerations:** Render entitlement gate with deep link to Credits until unlocked; modularize sub-features cleanly behind capability flags until unlocked live screens & APIs are inspected.
 - **Required Backend API Operations:** Check Stock Dashboard entitlement flag; catalog/stock CRUD (`/api/commerce/catalog` **`FRONTEND SOURCE REFERENCE`**), purchases, pre-purchase approvals, sales, pending sales, returns, expenses, transfers.
 - **Evidence Status:** Paywall & sub-module names **`VIDEO DIRECTLY OBSERVED`** & **`SCREENSHOT OBSERVED`**; Unlocked Stock UI **`NOT VISIBLE`**; All Stock APIs **`UNKNOWN` / `REQUIRES CLIENT CONFIRMATION`**.
@@ -110,12 +114,12 @@ Direct inspection of both the 2026-11-11 production screenshots and the 2026-11-
 - **Business Purpose:** Maintain centralized buyer profiles with contact info, notes, and linked warranty history.
 - **User Roles:** Business Owner (full), Cashier (scope **`REQUIRES CLIENT CONFIRMATION`**).
 - **Main Screens:** Customers (`/pages/business/customers`), `Add customer` modal (`01:32`), Customer Detail (`SCREENSHOT OBSERVED`).
-- **Available Operations:** Search, sort, view (`eye`), edit (`pencil`), add customer (`Full name *`, `Phone *`, `Email`, `Notes`), `Import`, `Export selected`, `Export all`. Automatically created/updated when issuing a warrant matching phone number (`VIDEO DIRECTLY OBSERVED` UI copy).
+- **Available Operations:** Search, sort, view (`eye`), edit (`pencil`), open `Add customer` modal (`Full name *`, `Phone *`, `Email`, `Notes` — closed without saving in video, so creation persistence was not tested), `Import`, `Export selected`, `Export all`. Helper copy states creating a warrant adds/updates a customer matched by phone number (`VIDEO DIRECTLY OBSERVED` UI copy).
 - **Related Modules:** M03 (Warrants), M06 (Invoices), M08 (Google Contacts), M11 (Bulk SMS).
 - **Known Dependencies:** Phone number deduplication key.
 - **Mobile Implementation Considerations:** Tap-to-call / WhatsApp action buttons, quick-add during warrant creation, export via share sheet.
 - **Required Backend API Operations:** Paginated search/list customers, `/api/customers/search` (**`FRONTEND SOURCE REFERENCE`**), create/update/view customer, import/export.
-- **Evidence Status:** Table & `Add customer` modal **`VIDEO DIRECTLY OBSERVED`**; Detail view **`SCREENSHOT OBSERVED`**; APIs **`UNKNOWN`**.
+- **Evidence Status:** Table & `Add customer` modal open **`VIDEO DIRECTLY OBSERVED`**; Creation persistence **`NOT VISIBLE` / `UNKNOWN`**; Detail view **`SCREENSHOT OBSERVED`**; APIs **`UNKNOWN`**.
 
 ### M08 — Warrant Products Catalog *(Conditional Sidebar Module)*
 - **Business Purpose:** Manage reusable product definitions for fast warrant & invoice autocomplete.
@@ -137,7 +141,7 @@ Direct inspection of both the 2026-11-11 production screenshots and the 2026-11-
 - **Known Dependencies:** Store assignments; audit logging (`permission_updated`).
 - **Mobile Implementation Considerations:** Replace dense desktop 23-switch table cell with grouped permission cards inside a Cashier Detail/Permissions bottom sheet or screen.
 - **Required Backend API Operations:** List cashiers, create/update cashier, toggle/update permissions, assign stores, toggle status.
-- **Evidence Status:** Table & 23 toggles **`VIDEO DIRECTLY OBSERVED`** & **`SCREENSHOT OBSERVED`**; Creation modal & Cashier login behavior **`NOT VISIBLE` / `REQUIRES CLIENT CONFIRMATION`**.
+- **Evidence Status:** Table & 23 toggles on existing row **`VIDEO DIRECTLY OBSERVED`** & **`SCREENSHOT OBSERVED`**; Cashier creation persistence (`+ Add Cashier`) & Cashier login/enforcement **`NOT VISIBLE` / `REQUIRES CLIENT CONFIRMATION`**.
 
 ### M10 — Customer Reviews
 - **Business Purpose:** Monitor 1–5 star ratings and follow-up flags submitted by customers via public warranty pages.
@@ -178,10 +182,10 @@ Direct inspection of both the 2026-11-11 production screenshots and the 2026-11-
 - **Main Screens:** Credits (`/pages/business/credits`), Credit Packages (`/pages/business/subscriptions`), `Tunasubiri malipo` USSD push modal (`05:02`).
 - **Available Operations:** Buy Warrant/Invoice credits (`70 TZS`/credit, min `100`), Buy WhatsApp credits (`100 TZS`/credit, min `100`), subscribe to 1-month (`19,000 TZS`), 6-month (`90,000 TZS`), or 12-month (`144,000 TZS`) bundles via Mobile Money (`M-Pesa`, `Tigo Pesa`, `Airtel Money`, `Halopesa`) or Card/Bank/TanQR; view `Credit History` ledger.
 - **Related Modules:** M03 (Warrants), M05 (Stock Dashboard unlock), M06 (Invoices), M11 (Bulk SMS & Sender ID unlock), M14 (WhatsApp), M16 (Activity), M19 (Public Profile unlock).
-- **Known Dependencies:** `Active provider: Selcom`; strict Tanzanian phone format validation (rejected `061...` at `04:38`, accepted `074...` at `05:02` — **`REQUIRES CLIENT CONFIRMATION`**); USSD push confirmation loop.
-- **Mobile Implementation Considerations:** Verify Google Play billing policy vs physical/external service exemptions before bundling in-app digital subscription/credit checkout on Play Store (**`REQUIRES CLIENT CONFIRMATION`**).
+- **Known Dependencies:** `Active provider: Selcom`; strict Tanzanian phone format validation (rejected `061...` at `04:38`, accepted `074...` at `05:02` — **`REQUIRES CLIENT CONFIRMATION`**); USSD push initiation modal (`Tunasubiri malipo`) observed at `05:02` and closed at `05:10` without completing payment (**payment completion & polling unverified**).
+- **Mobile Implementation Considerations:** Selcom availability on the website does **not** establish permission to use it for purchases inside a Google Play distributed Android app. Must establish intended distribution channel (Play Store vs direct APK), whether in-app credit/package purchases are required, whether a consumption-only mobile app is acceptable, and applicable Google Play billing requirements/regional programs per [Google Play Payments Policy](https://support.google.com/googleplay/android-developer/answer/9858738) and [Alternative Billing / Payments Overview](https://support.google.com/googleplay/android-developer/answer/10281818) (**`REQUIRES CLIENT CONFIRMATION`**).
 - **Required Backend API Operations:** Fetch balances & credit history, fetch packages/pricing, initiate Selcom USSD push / Card-Bank checkout, poll/verify payment completion status.
-- **Evidence Status:** Pricing, Selcom provider, phone error & USSD modal **`VIDEO DIRECTLY OBSERVED`** & **`SCREENSHOT OBSERVED`**; Checkout APIs & completion callback **`UNKNOWN`**.
+- **Evidence Status:** Pricing, Selcom provider, phone error & USSD **initiation** modal (`credit_purchase_initiated`) **`VIDEO DIRECTLY OBSERVED`** & **`SCREENSHOT OBSERVED`**; Payment completion, checkout APIs & completion callback **`NOT VISIBLE` / `UNKNOWN`**.
 
 ### M14 — WhatsApp Cloud API Channel
 - **Business Purpose:** Enable optional WhatsApp warranty certificate notifications and view customer WhatsApp replies.
@@ -206,7 +210,7 @@ Direct inspection of both the 2026-11-11 production screenshots and the 2026-11-
 - **Evidence Status:** Full UI & metrics **`VIDEO DIRECTLY OBSERVED`** & **`SCREENSHOT OBSERVED`**; APIs **`UNKNOWN`**.
 
 ### M16 — Activity Audit Logs / Special Notifications
-- **Business Purpose:** Maintain an immutable chronological audit log of sensitive business operations and authentication events.
+- **Business Purpose:** Display a chronological audit log of sensitive business operations and authentication events (server-side log immutability cannot be verified from the UI).
 - **User Roles:** Business Owner; Cashier (`View Activity Logs` toggle observed — **`REQUIRES CLIENT CONFIRMATION`**).
 - **Main Screens:** Activity (`/pages/business/activity` — titled `Special Notifications`).
 - **Available Operations:** View `Date`, `User`, `Action` (`login`, `logout`, `permission_updated`, `credit_purchase_initiated`), and `Description`.
@@ -231,12 +235,12 @@ Direct inspection of both the 2026-11-11 production screenshots and the 2026-11-
 - **Business Purpose:** Configure physical store branches, per-store warranty branding/logos, and merge legacy/source stores into a destination store.
 - **User Roles:** Business Owner (creation/merging); Cashier (branch-scoped assignment — **`REQUIRES CLIENT CONFIRMATION`**).
 - **Main Screens:** Stores (`/pages/business/stores`), `Add Store` modal (`06:02`), `Merge Stores` modal (`06:12`).
-- **Available Operations:** Add store (`Name *`, `Phone`, `Address`, `Active`, `Use store name and logo on warrants`, `Store Logo` PNG max 2 MB, `Sort order`), merge stores (source, destination, type `MERGE` confirmation; migrates transactions, stock, warrants, invoices, sales, purchases, returns, expenses, SMS logs, cashier assignments). Without stores, business operates as single location (`VIDEO DIRECTLY OBSERVED`).
+- **Available Operations:** Open `Add Store` modal (`Name *`, `Phone`, `Address`, `Active`, `Use store name and logo on warrants`, `Store Logo` PNG max 2 MB, `Sort order`) and `Merge Stores` modal (source, destination, type `MERGE` confirmation; copy explains migration of transactions, stock rows, warrants, invoices, sales, purchases, returns, expenses, SMS logs, and cashier assignments) — **both modals were opened and closed without submitting in the video**, so store creation and merge execution were not observed. Without stores, business operates as single location (`VIDEO DIRECTLY OBSERVED`).
 - **Related Modules:** M02 (Dashboard switcher), M03 (Warrants), M05 (Stock), M09 (Cashiers), M15 (Reports).
 - **Known Dependencies:** Active store context across session.
 - **Mobile Implementation Considerations:** Top bar store selector chip when `stores.length > 0`; lock selector if single-store cashier; safeguard `Merge Stores` with explicit warning and typed confirmation.
 - **Required Backend API Operations:** List/create/update stores, upload store logo, merge stores, switch active store context (`/api/context/active-store` **`FRONTEND SOURCE REFERENCE`**).
-- **Evidence Status:** Empty state & both modals **`VIDEO DIRECTLY OBSERVED`**; Multi-store context logic **`FRONTEND SOURCE REFERENCE`** (`app.js`); Populated multi-store UI & APIs **`UNKNOWN`**.
+- **Evidence Status:** Empty state & opening both modals **`VIDEO DIRECTLY OBSERVED`**; Store creation/merge persistence, populated multi-store UI & APIs **`NOT VISIBLE` / `UNKNOWN`**.
 
 ### M19 — Public Business Profile *(Entitlement-Gated Premium)*
 - **Business Purpose:** Provide a public-facing business profile unlocked via active subscription packages.
@@ -253,9 +257,9 @@ Direct inspection of both the 2026-11-11 production screenshots and the 2026-11-
 - **Business Purpose:** Provide direct two-way messaging between merchants and the eWarrant support team.
 - **User Roles:** Business Owner (Cashier access **`UNKNOWN`**).
 - **Main Screens:** Support (`/pages/business/support`).
-- **Available Operations:** View support conversation list, read thread messages with delivery/read receipts, send messages. Unread count monitored via `/api/notifications/state` (`notifications.support.unread`).
+- **Available Operations:** View support conversation list and historical thread messages (showing static double-check icons in `03:22` UI; live delivery/read receipt updates and message sending were not executed in the video). Unread count monitored via `/api/notifications/state` (`notifications.support.unread`).
 - **Related Modules:** M02 (Dashboard/Notification badge).
 - **Known Dependencies:** Notification polling endpoint.
 - **Mobile Implementation Considerations:** Native chat list & keyboard-aware message composer; tap notification badge to open Support.
 - **Required Backend API Operations:** `/api/notifications/state` (**`PRODUCTION NETWORK CONFIRMED`**); fetch support threads/messages, send support message.
-- **Evidence Status:** Unread state payload **`PRODUCTION NETWORK CONFIRMED`**; Chat UI **`VIDEO DIRECTLY OBSERVED`** & **`SCREENSHOT OBSERVED`**; Send/fetch thread APIs **`UNKNOWN`**.
+- **Evidence Status:** Unread state payload **`PRODUCTION NETWORK CONFIRMED`**; Historical chat UI **`VIDEO DIRECTLY OBSERVED`** & **`SCREENSHOT OBSERVED`**; Message send & delivery/read receipt APIs **`NOT VISIBLE` / `UNKNOWN`**.
