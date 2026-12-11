@@ -9,57 +9,75 @@
 ## Section A — Implementation & Testing Prerequisites *(Foundation vs. Integration vs. Module Testing)*
 
 > [!NOTE]
-> Distinguish prerequisites that **block production backend integration** from prerequisites that only gate **specific module testing**. Flutter foundation scaffolding (P1: project setup, Material 3 theme, local UI kit, offline/error abstractions, and mocked unit/widget tests) can begin without waiting for multi-store sample data, unlocked Stock Dashboard screens, or testing credits.
+> **Task 005 Flutter Foundation Approved:** Flutter foundation work (`ewarrant_mobile`, design system, architecture, Dio/Riverpod/GoRouter abstractions, mocked unit/widget tests, and initial UI shells) **can proceed independently** of staging availability, missing CRUD endpoints, and Google Play payment policy resolution. Payment UI and purchase integration remain strictly excluded until the billing decision is resolved.
 
-### A.1 Mandatory Blockers Before Production Backend Integration
+### A.1 Confirmed Client Decisions Baseline
 
-1. **Official Production REST API Documentation**
-   - Provide OpenAPI (Swagger) specification, Postman collection, or structured endpoint reference for all business modules.
-   - Must specify exact URLs, HTTP methods, query/path parameters, JSON request schemas, JSON response envelopes (including pagination structure), and error formats (including whether `403` responses return distinguishable error codes for permission denial vs. entitlement restrictions).
-   - *Context:* Only `GET /api/notifications/state` and `GET /api/sms/logs` are currently confirmed from HAR captures; all other APIs (`/api/auth/login`, `/api/warrants/create`, `/api/commerce/catalog`, etc.) exist only as unverified strings in web JS or prototypes.
+1. **Staging Environment:** No staging API currently exists; the client has agreed to provision one when requested.
+2. **Interim Web-Only Modules (`POST /auth/web-session`):** `POST /api/v1/auth/web-session` is the officially intended integration mechanism for modules without native REST APIs.
+3. **Missing API Expansion:** The client agrees to develop missing CRUD API endpoints (tracked separately in [backend-api-extension-register.md](./backend-api-extension-register.md)).
+4. **Distribution Channel:** The application will be distributed through the **Google Play Store**.
+5. **Payment Intent:** The client intends to initiate credit/subscription payments from the application through a **mobile money USSD push** (Selcom), subject to mandatory Google Play Billing compliance review before implementation.
+
+### A.2 Mandatory Blockers Before Production-Like Backend Integration
+
+1. **Official `/api/v1` Schema Completions (Post-Audit Gaps)**
+   - The official OpenAPI `3.1.0` spec (`https://ewarrant.co.tz/api/v1/openapi`, v1.0.0) documents **31 operations** across **28 paths**, using Bearer access tokens (15-min TTL) + rotating refresh tokens and `Idempotency-Key` UUIDs.
+   - Before wiring live feature repositories, the backend team must still supply:
+     - Concrete JSON schemas/examples for `Context.user`, `Context.business`, `Context.permissions[]`, `ListData.items[]`, `/warrants/form-options`, `/subscriptions/status`, `/reports/warrants`, and mutation responses.
+     - Complete `error.code` catalog (including whether `403` distinguishes permission denial, entitlement lock, and store-scope violation).
+     - Refresh token TTL and revocation/reuse error codes.
+     - `POST /auth/web-session` full verification contract (see Section B.7a below).
+   - Client-agreed missing CRUD expansions are tracked in [backend-api-extension-register.md](./backend-api-extension-register.md) and must not be assumed implemented or documented until added to `/api/v1` OpenAPI.
 
 2. **Authoritative Production / Staging API Base URLs**
-   - Confirm exact base domain(s) for mobile traffic (e.g., `https://ewarrant.co.tz` vs dedicated `https://api.ewarrant.co.tz`).
-   - Confirm whether TLS 1.2/1.3 certificates and CORS/header rules allow native mobile HTTP clients (`Dio`) directly.
+   - Production Base URL confirmed: `https://ewarrant.co.tz/api/v1`.
+   - Separate **Staging Base URL** must be provisioned before production-like write integration testing.
 
-3. **Mobile Authentication & Session Contract**
-   - Specify how the Flutter app should authenticate:
-     - Token-based (Bearer JWT / API Token + refresh mechanism & TTL), **OR**
-     - Stateful session cookies (`PHPSESSID` + `X-CSRF-TOKEN`).
-   - Specify `401 Unauthorized` session expiry, token refresh, reauthentication, and credential clearing rules (HAR 1 only confirms `GET /api/notifications/state` returns `401` when unauthenticated, not mobile session expiry semantics).
-   - Specify how user context (`user_id`, `role`, assigned `stores`, **23 permission flags**, **entitlement flags**, and cashier visibility flags `show_buying_price` / `show_profit`) is retrieved—whether returned in the login response OR via a dedicated session/profile/context endpoint.
-
-### A.2 Prerequisites for Integration & Module-Specific Testing *(Not Blockers to Flutter Initialization)*
-
-4. **Test / Staging Backend Environment** *(Required for live integration testing)*
-   - Provide a staging/sandbox backend URL (strongly preferred) OR authorize a dedicated isolated sandbox business account on production so automated and manual QA tests do not pollute live merchant analytics or consume live credits.
-
-5. **Test User Accounts (Business Owner & Cashier)** *(Required for role & module testing)*
-   - **Test Business Owner Account(s):**
-     - Phone number + password.
-     - Configured with **at least 2 active Store branches** (required for **multi-store testing**—store switching and Merge Stores—not for initializing Flutter).
-     - Access to an **unlocked Stock Dashboard** (required to **test unlocked inventory workflows**, not to create the application shell), **active Subscription / Public Profile**, and sample Warrants, Invoices, Customers, Products, Reviews, and Reports.
-   - **Test Cashier / Employee Account(s):**
-     - Phone number + password for a **single-store Cashier** and a **multi-store Cashier** with specific permissions toggled ON/OFF to verify both UI hiding and server-side `403` enforcement.
-
-6. **Testing Credits & Payment Sandbox** *(Required for transaction testing, not read-only UI development)*
-   - Provide test Warrant/Invoice, SMS, and WhatsApp credits on the staging/test account so warranty issuance, invoice SMS, Bulk SMS, WhatsApp notifications, and `Sender ID` unlock flows can be tested end-to-end.
-   - Provide Selcom sandbox / test mobile money flow instructions (or confirm safe test values).
+3. **Staging Environment Requirements *(Prerequisite for Write Integration Testing — Not a Blocker to Flutter Foundation)***
+   - **Separate staging API base URL** isolated from production (`ewarrant.co.tz`).
+   - **Test Owner and Cashier accounts** (including single-store and multi-store Cashier accounts with varied permissions).
+   - **Representative test data** (multi-store branches, warrants, invoices, customers, products, unlocked Stock Dashboard, active subscription, and reports).
+   - **Isolated database** so automated and manual integration write tests (`POST /warrants`, `POST /sales`, `POST /invoices`, `POST /stock/receipts`) never mutate live merchant records.
+   - **Payment sandbox / simulation** environment for testing credit/subscription state changes safely without real charges (only if/when purchase integration is policy-approved).
+   - **Safe test transaction cleanup** mechanism or reset procedure between QA runs.
 
 ---
 
 ## Section B — Required Business & Technical Clarifications *(Needed Prior to Feature Completion)*
 
-7. **Selcom Mobile Checkout & Google Play Billing Compliance**
-   - Confirm exact API flow for credit top-ups and 1/6/12-month subscriptions on Android (Selcom USSD STK push + completion polling endpoint vs Card/TanQR flow), noting that the navigation video only demonstrated USSD initiation (`Tunasubiri malipo`), not payment completion.
-   - **Validation Rule Check:** In `Recording 2026-11-25 014140.mp4` (`04:38`), a `061...` mobile number returned `"Payment phone must be a valid Tanzanian mobile number."` while a `074...` number succeeded (`05:02`). Confirm the exact accepted Tanzanian mobile prefix regex (`06x`, `07x`, `255...`).
-   - **Google Play Policy Assessment (`REQUIRES CLIENT CONFIRMATION`):** Selcom being available on the website does **not** establish permission to use it for in-app purchases inside a Google Play distributed Android app. Without making assumptions either way, confirm:
-     1. **Intended Android distribution channel** (Google Play Store vs. direct APK / enterprise distribution).
-     2. **Whether in-app credit and subscription purchases are required** inside the mobile app.
-     3. **Whether a consumption-only mobile application** (using credits/packages purchased via the web portal) is acceptable if Play Billing restrictions apply.
-     4. **Applicable Google Play Billing requirements and available regional programs** under current Google Play Payments policy:
-        - [Google Play Payments Policy](https://support.google.com/googleplay/android-developer/answer/9858738)
-        - [Understanding Google Play's Payments Policy / Alternative Billing](https://support.google.com/googleplay/android-developer/answer/10281818)
+7. **Google Play Distribution & Payment Compliance *(Critical Policy Gate)***
+   - **Confirmed Client Context:**
+     - Distribution via **Google Play Store** is confirmed.
+     - Client intends to initiate credit and subscription purchases from the mobile app via **mobile money USSD push (Selcom)**.
+     - Official `/api/v1` currently contains no native payment initiation endpoints (`credits` and `subscriptions` are listed only in `POST /auth/web-session`).
+   - **Mandatory Compliance Analysis:**
+     - Credits and subscriptions may constitute in-app digital features or cloud software services under Google Play's Payments Policy.
+     - **Tanzania is not listed in Google Play's currently documented User Choice Billing / alternative billing markets.**
+     - Therefore, **Selcom must NOT be assumed permissible for Google Play-distributed in-app digital purchases.**
+     - Official policy references:
+       - [Google Play Payments Policy](https://support.google.com/googleplay/android-developer/answer/9858738)
+       - [User Choice Billing / Eligible Markets](https://support.google.com/googleplay/android-developer/answer/13821247)
+       - [Understanding Google Play's Payments Policy](https://support.google.com/googleplay/android-developer/answer/10281818)
+   - **Formal Policy Decision Required Before Purchase Flow Implementation:**
+     Evaluate and obtain formal sign-off across:
+     - **Option A — Google Play Billing:** Use Google Play Billing for in-app digital credit/subscription purchases *(note: not yet approved by the client)*.
+     - **Option B — Consumption-Only Mobile Application:** Exclude in-app purchase UI, external payment links, and Selcom triggers from the Play-distributed Android app; merchants consume credits/subscriptions purchased via the web portal outside the app (verified against Play external-link/account rules).
+     - **Option C — Applicable Alternative Billing Exception/Program:** Only if formal legal/policy eligibility is established under Google Play rules for the exact product category and market.
+   - **Hard Implementation Rule:** **Do NOT implement Selcom checkout UI, payment initiation calls, or any external payment CTA inside the Flutter app pending formal compliance approval.** Also confirm TZ mobile prefix regex (`06x` vs `07x`) if any compliant payment flow is ever built.
+
+7a. **`POST /auth/web-session` Verification Requirements *(Before Hybrid Handoff Implementation)***
+   - `POST /api/v1/auth/web-session` is the client-approved strategy for web-only modules (covering 40 `module` enums).
+   - **Do NOT implement `web-session` handoff until the following contract details are verified:**
+     1. **Response structure:** Exact JSON keys inside `data` (handoff URL vs token, expiry timestamp).
+     2. **Single-use token handling:** Confirm one-time consumption behavior and error handling on reload/back-navigation.
+     3. **Expiration:** Confirm 2-minute TTL enforcement and clock-skew behavior.
+     4. **Browser handoff destination:** Exact destination URLs for all 40 modules and `resource` UUID handling for `view-warrant`.
+     5. **Chrome Custom Tabs compatibility:** Confirm handoff works reliably in Android Chrome Custom Tabs (session cookie isolation, redirects, no custom HTTP headers required by browser).
+     6. **Cashier authorization:** Confirm how `web-session` enforces Cashier permissions and store scope on the target web page.
+     7. **CSRF / session behavior:** Confirm how the browser session obtains CSRF tokens and survives form submissions inside Custom Tabs.
+     8. **Logout and session invalidation:** Confirm whether `POST /api/v1/auth/logout` revokes active `web-session` browser sessions and vice versa.
+   - **Security Rule:** **Never log or persist one-time `web-session` tokens/URLs unnecessarily.**
 
 8. **SMS & WhatsApp Dispatch Behavior**
    - Confirm whether creating a Warrant (`API-08`) or Invoice (`API-13`) triggers SMS/WhatsApp dispatches **automatically on the backend**, or requires separate client API calls.

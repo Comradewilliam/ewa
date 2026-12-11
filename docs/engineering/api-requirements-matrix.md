@@ -1,11 +1,11 @@
 # API Requirements Matrix (Pre-Implementation Contract Review)
 
 **Project:** eWarrant Native Android Application (Flutter)  
-**Confirmed Production Endpoint Count:** **2** (`GET /api/notifications/state`, `GET /api/sms/logs`)  
-**Unverified / Unknown Backend Contracts:** All remaining operational capabilities below.
+**Official `/api/v1` Audit:** See [../api-audit/official-api-overview.md](../api-audit/official-api-overview.md) (**31 operations** across **28 paths** in OpenAPI `3.1.0` `v1.0.0`)  
+**Client-Agreed Missing API Extensions:** See [backend-api-extension-register.md](./backend-api-extension-register.md) *(not yet implemented or documented)*
 
 > [!CAUTION]
-> **Strict Contract Rule:** `API-01` through `API-19` below are **internal capability requirement identifiers, NOT verified endpoint URLs**. Do **not** implement network calls against inferred endpoints or AI-generated PHP/SQLite prototypes. Where `FRONTEND SOURCE REFERENCE` strings exist (`assets/js/app.js`, `js/import-wizard.js`, `login.html`), they are cited purely as unverified client clues—not confirmed mobile REST endpoints.
+> **Strict Contract Rule:** `API-01` through `API-19` below are **internal capability requirement identifiers, NOT verified endpoint URLs**. Only endpoints documented in `https://ewarrant.co.tz/api/v1/openapi` (see `docs/api-audit/`) or confirmed in HARs are verified. Client-agreed missing CRUD extensions remain unimplemented until added to OpenAPI/staging, and `POST /auth/web-session` must not be implemented until its full contract is verified.
 
 ---
 

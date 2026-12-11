@@ -10,16 +10,14 @@
 ## 1. Executive Readiness Verdict
 
 > [!WARNING]
-> **STATUS: NOT READY FOR PRODUCTION API INTEGRATION (BLOCKED ON P0 CLIENT DELIVERABLES)**  
-> **STATUS: READY FOR P1 FOUNDATION SCAFFOLDING ONLY UPON ENGINEERING LEAD APPROVAL**
+> **STATUS: APPROVED FOR TASK 005 FLUTTER FOUNDATION (EXCLUDING PAYMENT UI & PURCHASE INTEGRATION)**  
+> **STATUS: NOT READY FOR PRODUCTION-LIKE WRITE TESTING OR PAYMENT FLOWS (BLOCKED ON STAGING, SCHEMA COMPLETIONS & PLAY BILLING DECISION)**
 
-Across Discovery (Tasks 001 & 001.1) and the Owner Navigation Video Review (Task 002A), the **business requirements, web UI workflows, 20 module boundaries, 23 cashier permission switches, entitlement gates, and mobile-first Flutter architecture** are now thoroughly understood and reconciled.
-
-However, **production mobile API integration cannot begin** until the client delivers the **P0 Backend Contract Package**:
-1. Official REST API documentation (only **2 endpoints** out of ~19 operational domains are HAR-confirmed; `API-01`..`API-19` are internal capability identifiers, not verified URLs).
-2. Mobile authentication contract (JWT/token vs stateful `PHPSESSID` + CSRF, `401` expiry/refresh semantics, and whether user/permission/entitlement context comes from login or a separate profile/context endpoint).
-
-*(Note: Testing-specific resources—multi-store sample data for multi-store tests, unlocked Stock Dashboard for unlocked inventory tests, and testing credits for transaction tests—block those specific QA scopes, not P1 Flutter foundation initialization.)*
+Across Discovery (Tasks 001–003.1), the Official `/api/v1` OpenAPI Audit (Task 004), and Confirmed Client Decisions (Task 004.1), the architecture, official mobile v1 endpoints (`31` operations across `28` paths), and platform constraints are reconciled:
+- **Flutter Foundation (Task 005)** can proceed immediately and independently of staging availability, missing CRUD endpoints, and payment policy resolution—strictly excluding payment UI, Selcom checkout, external payment CTAs, and `web-session` implementation.
+- **Production-Like Write Integration Testing** requires a provisioned **staging environment** (separate base URL, isolated DB, Owner/Cashier test accounts, representative data, sandbox, cleanup).
+- **Missing CRUD Endpoints** are client-agreed (`backend-api-extension-register.md`) but not yet implemented/documented; web-only modules will use `POST /auth/web-session` only after its full contract is verified.
+- **Google Play Billing Compliance** blocks any Selcom/external purchase UI pending formal decision between Google Play Billing, a consumption-only app, or an established policy exception.
 
 ---
 
@@ -27,10 +25,10 @@ However, **production mobile API integration cannot begin** until the client del
 
 | Engineering Dimension | Coverage / Confidence | Confirmed Basis | Critical Remaining Gap |
 |---|---|---|---|
-| **Business Requirements & Scope** | **High** | Client Confirmed directives (Online-only, Owner + Cashier, no customer login app, public QR verify) | Confirm Play Store policy alignment for in-app Selcom credit/package purchases & EN/SW localization. |
+| **Business Requirements & Scope** | **High** | Google Play Store distribution confirmed; `POST /auth/web-session` approved for web-only modules; missing CRUD APIs agreed by client | Resolve Google Play Billing policy decision before any purchase UI/Selcom CTA (`9858738`, `13821247`, `10281818`). |
 | **UI & Business Module Inventory** | **High (Structure)** / **Partial (Locked Views)** | 35 Nov 11 screenshots + 8m19s Nov 25 owner video covering 23+ sidebar screens, modals & public routes | Unlocked `Stock Dashboard`, unlocked `Public Profile`, `Warrant Products` page UI, and creation modals (`+ New Warrant`, `+ New Document`, `+ Add Cashier`) remain `NOT VISIBLE` in authentic captures. |
-| **Roles & Permissions** | **Medium-High (Owner UI)** / **Unknown (Cashier UX & Backend)** | All 23 cashier permission switches + 2 financial visibility toggles observed (`VIDEO DIRECTLY OBSERVED`) | Cashier login UI, store-lock UX, and backend `403` enforcement remain `NOT VISIBLE` / `UNKNOWN`. |
-| **REST API & Auth Contracts** | **Very Low (Blocker)** | Only `GET /api/notifications/state` and `GET /api/sms/logs` are `PRODUCTION NETWORK CONFIRMED` | **~90% of required REST endpoints and 100% of mobile auth token specs are `UNKNOWN` / unverified JS references.** |
+| **Roles & Permissions** | **Medium-High (Owner UI)** / **Unknown (Cashier UX & Backend)** | All 23 cashier permission switches + 2 financial visibility toggles observed (`VIDEO DIRECTLY OBSERVED`) | Exact `Context.permissions[]` strings, Cashier `web-session` authorization, and `403` `error.code` taxonomy require backend confirmation. |
+| **REST API & Auth Contracts** | **Medium-High (`/api/v1` Spec)** / **Partial (Inner Schemas & Missing CRUD)** | Official OpenAPI `3.1.0` (`https://ewarrant.co.tz/api/v1/openapi`, 31 operations, Bearer + rotating refresh tokens, `Idempotency-Key`) | Inner `Context`/`ListData` schemas, `web-session` contract details, staging environment, and client-agreed CRUD extensions ([backend-api-extension-register.md](./backend-api-extension-register.md)). |
 | **Flutter Architecture & Mobile UX** | **High (Provisional)** | Feature-first Riverpod/Dio/GoRouter architecture refined with single-flight mutation safety & online-only guards | Auth interceptor strategy remains provisional pending P0 API specs; proposed Owner 5-tab / Cashier / Operations Hub / Quick Action Sheet navigation is `PROPOSED MOBILE UX DESIGN` pending prototype approval. |
 
 ---
@@ -53,15 +51,15 @@ However, **production mobile API integration cannot begin** until the client del
 | **R-02: Unverified Cashier Enforcement** | **High** | Unclear if the 23 switches are enforced server-side or only hidden in HTML templates, and how `View Stock` vs `Manage Stock Products` interact. | Require staging Cashier account and test matrix verification before releasing Cashier role support. |
 | **R-03: Unlocked Stock & Document Flows Never Observed** | **High** | Entire inventory suite (`Stock`, `Returns`, `Pending Sales`, `Mkeka`, `Purchases`, `Expenses`) and `+ New Warrant` / `+ New Document` forms were never captured unlocked/open. | Isolate `Stock Dashboard` and `Public Profile` behind capability flags; verify unlocked flows first in staging. |
 | **R-04: Mandatory Internet & Duplicate Transactions** | **Critical** | `connectivity_plus` only detects network interface state, not eWarrant API reachability; unstable cellular networks can also cause double warrant creation, double credit deduction, or duplicate Selcom pushes. | Distinguish `connectivity_plus` from backend reachability via real API network-error handling and reachability checks, plus single-flight button locks, GET-only retries, and server idempotency check. |
-| **R-05: Google Play Billing Compliance & Phone Regex** | **High** | Selcom availability on the website does not establish permission to use it inside a Google Play distributed app; `061...` phone rejection also risks checkout errors. | Confirm intended Android distribution channel, whether in-app credit/subscription purchases are required vs consumption-only app, applicable Google Play Billing requirements/regional programs ([Payments Policy](https://support.google.com/googleplay/android-developer/answer/9858738), [Alternative Billing](https://support.google.com/googleplay/android-developer/answer/10281818)), and phone validation regex in T-P0-04. |
+| **R-05: Google Play Billing Compliance & Phone Regex** | **Critical** | Google Play distribution is confirmed and the client intends Selcom USSD push purchases, but **Tanzania is not listed in documented user-choice billing markets** and credits/subscriptions may constitute in-app digital features/cloud software services. Selcom must NOT be assumed permissible. | Exclude all Selcom checkout, payment UI, and external payment CTAs until formal compliance decision is signed off between Google Play Billing (Option A — not yet client-approved), Consumption-only app (Option B), or an established policy exception (Option C) per [9858738](https://support.google.com/googleplay/android-developer/answer/9858738), [13821247](https://support.google.com/googleplay/android-developer/answer/13821247), and [10281818](https://support.google.com/googleplay/android-developer/answer/10281818). |
 
 ---
 
 ## 5. Recommended Gate Sequence & Next Step
 
-1. **Immediate Action (Engineering Lead / Project Owner):** Deliver [client-technical-requirements.md](./client-technical-requirements.md) to the client/backend team to clear **P0 Blockers (`T-P0-01` through `T-P0-04`)**.
-2. **Optional Parallel Approval (While Waiting on P0):** Engineering Lead may authorize **P1 Foundation (`T-P1-01` to `T-P1-04`)**—initializing the Flutter project, Material 3 `Barlow` theme, proposed `GoRouter` shell (pending prototype approval), reusable mobile widgets, and typed exception/connectivity layers with **zero mocked production guesses** until API docs arrive. (Multi-store data, unlocked Stock Dashboard, and testing credits are only needed later for module-specific testing.)
-3. **Production Integration Start:** Authorized only after P0 API & Auth deliverables pass verification on staging.
+1. **Approved Now — Task 005 Flutter Foundation:** Initialize `ewarrant_mobile`, Material 3 `Barlow` theme, Riverpod/Dio/GoRouter architecture, `/api/v1` envelope/error abstractions, secure storage, connectivity/reachability layer, initial screens (with clearly marked mock dashboard data), and unit/widget tests—with **zero payment UI, zero Selcom checkout, and zero `web-session` implementation**.
+2. **Parallel Client/Backend Deliverables:** Deliver [client-technical-requirements.md](./client-technical-requirements.md) and [backend-api-extension-register.md](./backend-api-extension-register.md) to obtain staging environment, `/api/v1` sample schemas, `web-session` verification contract, prioritized CRUD extensions, and formal Google Play Billing decision.
+3. **Production-Like Integration Start:** Authorized only after staging environment, verified schemas, and billing compliance sign-off are complete.
 
 ---
 
@@ -72,6 +70,7 @@ However, **production mobile API integration cannot begin** until the client del
 - [roles-permissions-matrix.md](./roles-permissions-matrix.md)
 - [mobile-screen-blueprint.md](./mobile-screen-blueprint.md)
 - [api-requirements-matrix.md](./api-requirements-matrix.md)
+- [backend-api-extension-register.md](./backend-api-extension-register.md)
 - [flutter-architecture.md](./flutter-architecture.md)
 - [development-backlog.md](./development-backlog.md)
 - [client-technical-requirements.md](./client-technical-requirements.md)
