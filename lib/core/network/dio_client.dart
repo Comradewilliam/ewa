@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../features/authentication/domain/auth_models.dart';
 import '../config/app_config.dart';
 import '../errors/app_exception.dart';
 import '../errors/error_mapper.dart';
@@ -7,15 +8,20 @@ import '../security/app_logger.dart';
 import '../security/secure_storage_service.dart';
 import 'auth_token_refresher.dart';
 import 'connectivity_monitor.dart';
+import 'endpoint_policy.dart';
 import 'idempotency_key_generator.dart';
 
 /// Base HTTP client configured for the documented `/api/v1` contract.
 ///
 /// Safeguards:
-/// - Does NOT automatically retry non-idempotent POST/PUT/PATCH/DELETE mutations.
-/// - Attaches Bearer tokens, `X-Request-Id`, and `Idempotency-Key` headers.
-/// - Supports `CancelToken` cancellation and maps errors to [AppException].
-/// - Redacts sensitive headers and payloads before logging.
+/// - Enforces centralized [EndpointPolicy] rules for `Authorization`,
+///   `X-App-Variant`, `Idempotency-Key`, and refresh-retry eligibility.
+/// - Rejects documented idempotent mutations when a valid UUID
+///   `Idempotency-Key` is missing.
+/// - Does NOT automatically replay arbitrary non-idempotent mutations after `401`
+///   or any HTTP `5xx`/network failures.
+/// - Propagates refresh transport/storage errors instead of masking them as `401`.
+/// - Keeps the underlying [Dio] transport private to prevent policy bypasses.
 class ApiClient {
   ApiClient({
     required AppConfig config,
@@ -50,18 +56,52 @@ class ApiClient {
   final AuthTokenRefresher? tokenRefresher;
   final Dio _dio;
 
-  Dio get rawDio => _dio;
-
   static const Set<String> _idempotentMethods = <String>{'GET', 'HEAD', 'OPTIONS'};
 
   static bool isIdempotentMethod(String method) =>
       _idempotentMethods.contains(method.toUpperCase());
 
+  static void _removeHeaderCaseInsensitive(
+    Map<String, dynamic> headers,
+    String targetName,
+  ) {
+    final lower = targetName.toLowerCase();
+    headers.removeWhere((key, _) => key.toLowerCase() == lower);
+  }
+
+  static String? _findHeaderValueCaseInsensitive(
+    Map<String, dynamic> headers,
+    String targetName,
+  ) {
+    final lower = targetName.toLowerCase();
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == lower) {
+        return entry.value?.toString();
+      }
+    }
+    return null;
+  }
+
+  static AppException _mapError(Object error) {
+    if (error is AppException) return error;
+    if (error is DioException) {
+      if (error.error is AppException) {
+        return error.error! as AppException;
+      }
+      return ErrorMapper.fromDioException(error);
+    }
+    return const ServerException(
+      message: 'An unexpected network client error occurred.',
+      code: 'client_error',
+    );
+  }
+
   void _configureInterceptors() {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          if (_config.apiBaseUrl.isEmpty && !options.path.startsWith('http')) {
+          if (_config.apiBaseUrl.trim().isEmpty &&
+              !options.path.startsWith('http')) {
             handler.reject(
               DioException(
                 requestOptions: options,
@@ -75,25 +115,105 @@ class ApiClient {
             return;
           }
 
-          options.headers['X-Request-Id'] ??= idGenerator.generateRequestId();
-          options.headers['X-App-Variant'] ??= _config.appVariant;
+          final policy = EndpointPolicy.resolve(
+            method: options.method,
+            path: options.path,
+          );
 
-          final requiresAuth = options.extra['requiresAuth'] != false;
-          if (requiresAuth) {
-            final tokens = await storage.readTokens();
-            if (tokens != null && tokens.accessToken.isNotEmpty) {
-              options.headers['Authorization'] = 'Bearer ${tokens.accessToken}';
+          options.headers['X-Request-Id'] ??= idGenerator.generateRequestId();
+
+          // H-01: X-App-Variant must ONLY be sent on POST /auth/login.
+          _removeHeaderCaseInsensitive(options.headers, 'X-App-Variant');
+          if (policy.includeAppVariant) {
+            options.headers['X-App-Variant'] = _config.appVariant;
+          }
+
+          // H-04: Authorization must be omitted from public endpoints (/health,
+          // /auth/login, /auth/refresh) and injected cleanly for auth endpoints.
+          _removeHeaderCaseInsensitive(options.headers, 'Authorization');
+          if (policy.requiresAuth) {
+            try {
+              final tokens = await storage.readTokens();
+              if (options.extra['_retriedAfterRefresh'] == true &&
+                  (tokens == null || tokens.accessToken.isEmpty)) {
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.unknown,
+                    error: const UnauthorizedException(
+                      message: 'Session was cleared before retry could execute.',
+                      code: 'session_invalidated',
+                    ),
+                  ),
+                );
+                return;
+              }
+              if (tokens != null && tokens.accessToken.isNotEmpty) {
+                options.headers['Authorization'] =
+                    'Bearer ${tokens.accessToken}';
+              }
+            } catch (error) {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.unknown,
+                  error: error is AppException
+                      ? error
+                      : const StorageException(),
+                ),
+              );
+              return;
             }
           }
 
-          if (options.extra['requiresIdempotencyKey'] == true) {
-            options.headers['Idempotency-Key'] ??= idGenerator.generateUuidV4();
+          // H-04: Idempotency-Key is mandatory UUID on the 4 documented mutations
+          // and must NEVER be attached on unrelated requests.
+          final existingKey = _findHeaderValueCaseInsensitive(
+            options.headers,
+            'Idempotency-Key',
+          );
+          _removeHeaderCaseInsensitive(options.headers, 'Idempotency-Key');
+          if (policy.requiresIdempotencyKey) {
+            if (existingKey == null || existingKey.trim().isEmpty) {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.unknown,
+                  error: ValidationException(
+                    message:
+                        'Idempotency-Key (UUID) is required for ${policy.normalizedMethod} ${policy.normalizedPath}.',
+                    code: 'missing_idempotency_key',
+                  ),
+                ),
+              );
+              return;
+            }
+            if (!EndpointPolicy.isValidUuid(existingKey)) {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.unknown,
+                  error: const ValidationException(
+                    message: 'Idempotency-Key must be a valid UUID string.',
+                    code: 'invalid_idempotency_key',
+                  ),
+                ),
+              );
+              return;
+            }
+            options.headers['Idempotency-Key'] = existingKey.trim();
           }
 
-          logger.debug('API', 'Request ${options.method} ${options.path}', <String, Object?>{
-            'request_id': options.headers['X-Request-Id'],
-            'has_idempotency_key': options.headers.containsKey('Idempotency-Key'),
-          });
+          logger.debug(
+            'API',
+            'Request ${options.method} ${options.path}',
+            <String, Object?>{
+              'request_id': options.headers['X-Request-Id'],
+              'has_idempotency_key':
+                  options.headers.containsKey('Idempotency-Key'),
+              'has_app_variant': options.headers.containsKey('X-App-Variant'),
+            },
+          );
 
           handler.next(options);
         },
@@ -119,25 +239,90 @@ class ApiClient {
             );
           }
 
-          // Serialized refresh hook ONLY when explicitly triggered for an authorized
-          // request that hasn't already been retried after refresh.
-          final canAttemptRefresh = error.response?.statusCode == 401 &&
-              error.requestOptions.extra['requiresAuth'] != false &&
-              error.requestOptions.extra['_retriedAfterRefresh'] != true &&
+          final policy = EndpointPolicy.resolve(
+            method: error.requestOptions.method,
+            path: error.requestOptions.path,
+          );
+
+          final isRetryExplicitlyDisabled =
+              error.requestOptions.extra['allowRetryAfterAuthRefresh'] == false;
+          final alreadyRetried =
+              error.requestOptions.extra['_retriedAfterRefresh'] == true;
+          final isEligibleForRefreshRetry = error.response?.statusCode == 401 &&
+              policy.requiresAuth &&
+              policy.retryAfterAuthRefresh &&
+              !isRetryExplicitlyDisabled &&
+              !alreadyRetried &&
               tokenRefresher != null;
 
-          if (canAttemptRefresh) {
+          if (isEligibleForRefreshRetry) {
+            final refresher = tokenRefresher!;
+            final generationAtStart = refresher.sessionGeneration;
+
+            final TokenData nextTokens;
             try {
-              final nextTokens = await tokenRefresher!.refreshSerialized();
-              final retryOptions = error.requestOptions;
-              retryOptions.extra['_retriedAfterRefresh'] = true;
-              retryOptions.headers['Authorization'] =
-                  'Bearer ${nextTokens.accessToken}';
+              nextTokens = await refresher.refreshSerialized();
+            } catch (refreshError) {
+              // H-02: Preserve refresh network/timeout/storage failures rather
+              // than falling back to the stale 401 DioException.
+              final mapped = _mapError(refreshError);
+              logger.warning(
+                'API',
+                'Token refresh failed before retrying ${error.requestOptions.method} ${error.requestOptions.path}',
+                <String, Object?>{
+                  'code': mapped.code,
+                  'statusCode': mapped.statusCode,
+                },
+              );
+              handler.reject(
+                DioException(
+                  requestOptions: error.requestOptions,
+                  type: DioExceptionType.unknown,
+                  error: mapped,
+                ),
+              );
+              return;
+            }
+
+            // H-03: Never retry if the session was logged out while refreshing.
+            if (refresher.sessionGeneration != generationAtStart) {
+              handler.reject(
+                DioException(
+                  requestOptions: error.requestOptions,
+                  type: DioExceptionType.unknown,
+                  error: const UnauthorizedException(
+                    message: 'Session was invalidated during token refresh.',
+                    code: 'session_invalidated',
+                  ),
+                ),
+              );
+              return;
+            }
+
+            final retryOptions = error.requestOptions;
+            retryOptions.extra['_retriedAfterRefresh'] = true;
+            retryOptions.headers['Authorization'] =
+                'Bearer ${nextTokens.accessToken}';
+
+            try {
               final response = await _dio.fetch<dynamic>(retryOptions);
               handler.resolve(response);
               return;
+            } on DioException catch (retryError) {
+              handler.reject(retryError);
+              return;
             } catch (_) {
-              // Fall through to standard 401 error mapping.
+              handler.reject(
+                DioException(
+                  requestOptions: retryOptions,
+                  type: DioExceptionType.unknown,
+                  error: const ServerException(
+                    message: 'Retry after token refresh failed unexpectedly.',
+                    code: 'retry_failed',
+                  ),
+                ),
+              );
+              return;
             }
           }
 
@@ -155,22 +340,55 @@ class ApiClient {
     );
   }
 
-  /// Executes a typed request and maps failures cleanly to [AppException].
+  /// Executes a typed request governed by centralized [EndpointPolicy] rules
+  /// and maps failures cleanly to [AppException].
   ///
-  /// Non-idempotent requests (`POST`, `PUT`, `PATCH`, `DELETE`) are NEVER
-  /// auto-retried by this client.
+  /// Non-idempotent requests are NEVER auto-retried after HTTP 5xx, timeouts,
+  /// or authentication failures.
   Future<T> request<T>(
     String path, {
     required String method,
     Object? data,
     Map<String, dynamic>? queryParameters,
     Map<String, dynamic>? headers,
-    bool requiresAuth = true,
-    bool requiresIdempotencyKey = false,
     String? idempotencyKey,
+    bool? allowRetryAfterAuthRefresh,
     CancelToken? cancelToken,
     required T Function(Object? responseData) parser,
   }) async {
+    final policy = EndpointPolicy.resolve(method: method, path: path);
+
+    if (_config.apiBaseUrl.trim().isEmpty && !path.startsWith('http')) {
+      throw const ConfigurationException(
+        message: 'API base URL is not configured for the active environment.',
+      );
+    }
+
+    final sanitizedHeaders = <String, dynamic>{...?headers};
+    final candidateKey = idempotencyKey ??
+        _findHeaderValueCaseInsensitive(sanitizedHeaders, 'Idempotency-Key');
+
+    _removeHeaderCaseInsensitive(sanitizedHeaders, 'Idempotency-Key');
+    _removeHeaderCaseInsensitive(sanitizedHeaders, 'Authorization');
+    _removeHeaderCaseInsensitive(sanitizedHeaders, 'X-App-Variant');
+
+    if (policy.requiresIdempotencyKey) {
+      if (candidateKey == null || candidateKey.trim().isEmpty) {
+        throw ValidationException(
+          message:
+              'Idempotency-Key (UUID) is required for ${policy.normalizedMethod} ${policy.normalizedPath}.',
+          code: 'missing_idempotency_key',
+        );
+      }
+      if (!EndpointPolicy.isValidUuid(candidateKey)) {
+        throw const ValidationException(
+          message: 'Idempotency-Key must be a valid UUID string.',
+          code: 'invalid_idempotency_key',
+        );
+      }
+      sanitizedHeaders['Idempotency-Key'] = candidateKey.trim();
+    }
+
     try {
       final response = await _dio.request<Object?>(
         path,
@@ -178,14 +396,10 @@ class ApiClient {
         queryParameters: queryParameters,
         cancelToken: cancelToken,
         options: Options(
-          method: method.toUpperCase(),
-          headers: <String, Object?>{
-            ...?headers,
-            'Idempotency-Key': ?idempotencyKey,
-          },
+          method: policy.normalizedMethod,
+          headers: sanitizedHeaders,
           extra: <String, Object?>{
-            'requiresAuth': requiresAuth,
-            'requiresIdempotencyKey': requiresIdempotencyKey,
+            'allowRetryAfterAuthRefresh': ?allowRetryAfterAuthRefresh,
           },
         ),
       );

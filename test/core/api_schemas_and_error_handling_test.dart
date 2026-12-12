@@ -246,12 +246,13 @@ void main() {
         dioOverride: dio,
       );
 
+      final idempotencyKey = IdempotencyKeyGenerator().generateUuidV4();
       await expectLater(
         () => client.request<void>(
           '/warrants',
           method: 'POST',
           data: <String, dynamic>{'sample': true},
-          requiresIdempotencyKey: true,
+          idempotencyKey: idempotencyKey,
           parser: (_) {},
         ),
         throwsA(isA<ServerException>()),
@@ -259,9 +260,9 @@ void main() {
 
       expect(callCount, 1);
       expect(capturedOptions.headers['Authorization'], 'Bearer acc-1');
-      expect(capturedOptions.headers['X-App-Variant'], 'ewarrant');
+      expect(capturedOptions.headers['X-App-Variant'], isNull);
       expect(capturedOptions.headers['X-Request-Id'], isNotNull);
-      expect(capturedOptions.headers['Idempotency-Key'], isNotNull);
+      expect(capturedOptions.headers['Idempotency-Key'], idempotencyKey);
     });
 
     test('serializes concurrent refresh token rotation calls', () async {

@@ -22,6 +22,17 @@ enum AuthStatus {
   error,
 }
 
+/// Classifies authentication errors so UI and callers can distinguish
+/// recoverable offline/network failures from invalidated sessions or storage errors.
+enum AuthFailureKind {
+  none,
+  networkRecoverable,
+  storage,
+  unauthorized,
+  configuration,
+  validation,
+}
+
 /// Immutable authentication state for the foundation router and screens.
 class AuthState {
   const AuthState({
@@ -29,6 +40,8 @@ class AuthState {
     this.role,
     this.context,
     this.errorMessage,
+    this.failureKind = AuthFailureKind.none,
+    this.canRetryRestore = false,
     this.isMockSession = false,
   });
 
@@ -49,16 +62,23 @@ class AuthState {
           isMockSession: isMockSession,
         );
 
-  const AuthState.error(String message)
-      : this(
+  const AuthState.error(
+    String message, {
+    AuthFailureKind failureKind = AuthFailureKind.validation,
+    bool canRetryRestore = false,
+  }) : this(
           status: AuthStatus.error,
           errorMessage: message,
+          failureKind: failureKind,
+          canRetryRestore: canRetryRestore,
         );
 
   final AuthStatus status;
   final FoundationUserRole? role;
   final UserContext? context;
   final String? errorMessage;
+  final AuthFailureKind failureKind;
+  final bool canRetryRestore;
   final bool isMockSession;
 
   bool get isAuthenticated => status == AuthStatus.authenticated;

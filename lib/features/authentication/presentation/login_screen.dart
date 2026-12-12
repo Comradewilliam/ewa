@@ -62,9 +62,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     EwErrorStateView(
                       title: 'Authentication Notice',
                       message: authState.errorMessage!,
-                      retryLabel: 'Dismiss',
-                      onRetry: () =>
-                          ref.read(authControllerProvider.notifier).clearError(),
+                      retryLabel: authState.canRetryRestore
+                          ? 'Retry Session Check'
+                          : 'Dismiss',
+                      onRetry: () {
+                        final controller =
+                            ref.read(authControllerProvider.notifier);
+                        if (authState.canRetryRestore) {
+                          controller.retrySessionRestore();
+                        } else {
+                          controller.clearError();
+                        }
+                      },
                     ),
                     const SizedBox(height: 16),
                   ],

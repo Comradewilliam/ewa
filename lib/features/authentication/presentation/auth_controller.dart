@@ -1,24 +1,166 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/core_providers.dart';
+import '../../../core/errors/app_exception.dart';
 import '../domain/auth_models.dart';
 import '../domain/auth_state.dart';
 
-/// Controls foundation authentication UI states without executing live API calls.
+/// Controls authentication state, stored-session restoration, and logout
+/// synchronization while keeping production live login disabled in foundation.
 class AuthController extends Notifier<AuthState> {
   @override
   AuthState build() => const AuthState.initial();
 
-  /// Completes initial splash bootstrap check (local only; no production API call).
+  /// Restores a stored session on bootstrap if credentials exist in secure storage.
+  ///
+  /// - Missing credentials -> [AuthStatus.unauthenticated].
+  /// - Valid access token -> fetches `/context` and restores session.
+  /// - Expired access token -> refreshes atomically via `AuthTokenRefresher`
+  ///   then fetches `/context`.
+  /// - Rejected refresh / 401 -> clears invalid credentials and requires login.
+  /// - Network timeout / unreachable -> preserves stored credentials and
+  ///   exposes a recoverable error state (`canRetryRestore: true`).
+  /// - Secure-storage failure -> surfaces a [AuthFailureKind.storage] error.
   Future<void> initializeSession() async {
     if (state.status != AuthStatus.initial) return;
+    await _restoreSession();
+  }
+
+  /// Retries stored-session restoration after a recoverable offline/network error.
+  Future<void> retrySessionRestore() async {
+    if (!state.canRetryRestore && state.status != AuthStatus.initial) return;
+    state = const AuthState.loading();
+    await _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
     final storage = ref.read(secureStorageProvider);
+    final refresher = ref.read(authTokenRefresherProvider);
+    final fetchContext = ref.read(authContextFetcherProvider);
+    final now = ref.read(clockProvider)();
+    final startGeneration = refresher.sessionGeneration;
+
+    final TokenData? storedTokens;
     try {
-      await storage.readTokens();
+      storedTokens = await storage.readTokens();
+    } on StorageException catch (error) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.storage,
+      );
+      return;
     } catch (_) {
-      // Ignore storage failure during foundation bootstrap and route to login.
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = const AuthState.error(
+        'Failed to access secure local credential storage.',
+        failureKind: AuthFailureKind.storage,
+      );
+      return;
     }
-    state = const AuthState.unauthenticated();
+
+    if (refresher.sessionGeneration != startGeneration) return;
+
+    if (storedTokens == null) {
+      state = const AuthState.unauthenticated();
+      return;
+    }
+
+    try {
+      if (storedTokens.isExpiredAt(now)) {
+        await refresher.refreshSerialized();
+        if (refresher.sessionGeneration != startGeneration) return;
+      }
+
+      final userContext = await fetchContext();
+      if (refresher.sessionGeneration != startGeneration) return;
+
+      final resolvedRole = _resolveRole(userContext);
+      if (resolvedRole == null) {
+        // Keep unknown Context.user schemas safe instead of guessing Owner privileges.
+        state = const AuthState.error(
+          'Session context did not contain a recognized user role mapping.',
+          failureKind: AuthFailureKind.configuration,
+        );
+        return;
+      }
+
+      state = AuthState.authenticated(
+        role: resolvedRole,
+        context: userContext,
+        isMockSession: false,
+      );
+    } on UnauthorizedException catch (error) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      await storage.clearTokens();
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.unauthorized,
+      );
+    } on StorageException catch (error) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.storage,
+      );
+    } on ConfigurationException catch (error) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.configuration,
+        canRetryRestore: true,
+      );
+    } on NetworkTimeoutException catch (error) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.networkRecoverable,
+        canRetryRestore: true,
+      );
+    } on BackendUnreachableException catch (error) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.networkRecoverable,
+        canRetryRestore: true,
+      );
+    } on ServerException catch (error) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.networkRecoverable,
+        canRetryRestore: true,
+      );
+    } on RateLimitedException catch (error) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.networkRecoverable,
+        canRetryRestore: true,
+      );
+    } catch (_) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = const AuthState.error(
+        'Unable to restore session due to a temporary network or server error.',
+        failureKind: AuthFailureKind.networkRecoverable,
+        canRetryRestore: true,
+      );
+    }
+  }
+
+  /// Conservative role resolver pending client sample `Context.user` payloads.
+  ///
+  /// Returns `null` when unknown rather than inventing undocumented fields or
+  /// assuming Business Owner privileges.
+  static FoundationUserRole? _resolveRole(UserContext context) {
+    final rawRole = context.user['role'];
+    if (rawRole is! String) return null;
+    return switch (rawRole.trim().toLowerCase()) {
+      'business_owner' || 'owner' => FoundationUserRole.businessOwner,
+      'cashier' => FoundationUserRole.cashier,
+      _ => null,
+    };
   }
 
   /// Validates login input locally and reports that live `/api/v1/auth/login`
@@ -38,7 +180,7 @@ class AuthController extends Notifier<AuthState> {
       return;
     }
 
-    // Strict Task 005 constraint: do NOT perform production authentication requests.
+    // Strict Task 005/005B constraint: do NOT perform production authentication requests.
     state = const AuthState.error(
       'Live authentication is disabled in Task 005 Flutter Foundation. '
       'Use the Foundation Preview actions below to inspect Owner or Cashier shells.',
@@ -94,7 +236,10 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Invalidates any in-flight refresh generation before clearing stored tokens
+  /// so a concurrent refresh cannot re-persist credentials after logout.
   Future<void> logout() async {
+    ref.read(authTokenRefresherProvider).invalidateSession();
     await ref.read(secureStorageProvider).clearTokens();
     state = const AuthState.unauthenticated();
   }

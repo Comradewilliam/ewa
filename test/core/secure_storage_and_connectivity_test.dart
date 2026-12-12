@@ -114,6 +114,17 @@ void main() {
         throwsA(isA<StorageException>()),
       );
     });
+
+    test('maps corrupt stored token JSON to StorageException', () async {
+      final fake = _FakeFlutterSecureStorage();
+      await fake.write(key: 'ewarrant_v1_tokens', value: '{not-valid-json');
+      final adapter = FlutterSecureStorageAdapter(storage: fake);
+
+      await expectLater(
+        adapter.readTokens,
+        throwsA(isA<StorageException>()),
+      );
+    });
   });
 
   group('ConnectivityMonitor', () {
