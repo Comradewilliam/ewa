@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/providers/core_providers.dart';
+import '../../../core/config/core_providers.dart';
 import '../domain/auth_models.dart';
 import '../domain/auth_state.dart';
 

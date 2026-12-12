@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/theme/app_colors.dart';
+import '../../core/theme/app_colors.dart';
 
 /// Standard mobile card container with consistent padding and border.
 class EwCard extends StatelessWidget {

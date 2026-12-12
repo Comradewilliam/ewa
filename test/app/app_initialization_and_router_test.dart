@@ -1,11 +1,11 @@
 import 'package:ewarrant_mobile/app/app.dart';
-import 'package:ewarrant_mobile/app/theme/app_colors.dart';
-import 'package:ewarrant_mobile/app/theme/app_theme.dart';
-import 'package:ewarrant_mobile/app/theme/app_typography.dart';
+import 'package:ewarrant_mobile/core/theme/app_colors.dart';
+import 'package:ewarrant_mobile/core/theme/app_theme.dart';
+import 'package:ewarrant_mobile/core/theme/app_typography.dart';
 import 'package:ewarrant_mobile/core/network/connectivity_monitor.dart';
-import 'package:ewarrant_mobile/core/providers/core_providers.dart';
-import 'package:ewarrant_mobile/core/storage/secure_storage_service.dart';
-import 'package:ewarrant_mobile/features/auth/domain/auth_models.dart';
+import 'package:ewarrant_mobile/core/config/core_providers.dart';
+import 'package:ewarrant_mobile/core/security/secure_storage_service.dart';
+import 'package:ewarrant_mobile/features/authentication/domain/auth_models.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

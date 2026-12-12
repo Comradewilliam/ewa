@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
 
-import '../network/api_envelopes.dart';
+import '../../shared/models/api_envelopes.dart';
 import 'app_exception.dart';
 
 /// Maps [DioException] and HTTP responses into typed [AppException] failures.

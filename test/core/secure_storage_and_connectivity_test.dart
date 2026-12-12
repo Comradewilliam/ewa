@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:ewarrant_mobile/core/errors/app_exception.dart';
 import 'package:ewarrant_mobile/core/network/connectivity_monitor.dart';
-import 'package:ewarrant_mobile/core/storage/secure_storage_service.dart';
-import 'package:ewarrant_mobile/features/auth/domain/auth_models.dart';
+import 'package:ewarrant_mobile/core/security/secure_storage_service.dart';
+import 'package:ewarrant_mobile/features/authentication/domain/auth_models.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import '../../features/auth/domain/auth_models.dart';
+import '../../features/authentication/domain/auth_models.dart';
 import '../errors/app_exception.dart';
-import '../storage/secure_storage_service.dart';
+import '../security/secure_storage_service.dart';
 
 typedef TokenRefreshExecutor = Future<TokenData> Function(String refreshToken);
 

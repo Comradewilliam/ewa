@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/theme/app_colors.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/network/connectivity_monitor.dart';
 
 /// Non-intrusive top status banner separating network interface loss from

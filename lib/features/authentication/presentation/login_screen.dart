@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/theme/app_colors.dart';
-import '../../../core/providers/core_providers.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/config/core_providers.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../domain/auth_state.dart';
 import 'auth_controller.dart';

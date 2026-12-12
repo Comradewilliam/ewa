@@ -2,10 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/network/connectivity_monitor.dart';
-import '../core/providers/core_providers.dart';
+import '../core/config/core_providers.dart';
 import '../shared/widgets/ew_connectivity_banner.dart';
-import 'router/app_router.dart';
-import 'theme/app_theme.dart';
+import '../core/routing/app_router.dart';
+import '../core/theme/app_theme.dart';
 
 /// Root widget configuring Material 3 theme, GoRouter, and global connectivity banner.
 class EwarrantApp extends ConsumerWidget {

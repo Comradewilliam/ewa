@@ -6,13 +6,13 @@ import 'package:ewarrant_mobile/core/config/app_config.dart';
 import 'package:ewarrant_mobile/core/config/app_environment.dart';
 import 'package:ewarrant_mobile/core/errors/app_exception.dart';
 import 'package:ewarrant_mobile/core/errors/error_mapper.dart';
-import 'package:ewarrant_mobile/core/logging/app_logger.dart';
-import 'package:ewarrant_mobile/core/network/api_envelopes.dart';
+import 'package:ewarrant_mobile/core/security/app_logger.dart';
+import 'package:ewarrant_mobile/shared/models/api_envelopes.dart';
 import 'package:ewarrant_mobile/core/network/auth_token_refresher.dart';
 import 'package:ewarrant_mobile/core/network/dio_client.dart';
 import 'package:ewarrant_mobile/core/network/idempotency_key_generator.dart';
-import 'package:ewarrant_mobile/core/storage/secure_storage_service.dart';
-import 'package:ewarrant_mobile/features/auth/domain/auth_models.dart';
+import 'package:ewarrant_mobile/core/security/secure_storage_service.dart';
+import 'package:ewarrant_mobile/features/authentication/domain/auth_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _InMemoryStorage implements SecureStorageService {

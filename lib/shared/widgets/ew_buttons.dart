@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/theme/app_colors.dart';
+import '../../core/theme/app_colors.dart';
 
 /// Primary single-flight action button that prevents double submission while loading.
 class EwPrimaryButton extends StatelessWidget {

@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../config/app_config.dart';
-import '../logging/app_logger.dart';
+import 'app_config.dart';
+import '../security/app_logger.dart';
 import '../network/connectivity_monitor.dart';
 import '../network/dio_client.dart';
 import '../network/idempotency_key_generator.dart';
-import '../storage/secure_storage_service.dart';
+import '../security/secure_storage_service.dart';
 
 final appConfigProvider = Provider<AppConfig>((ref) {
   return AppConfig.fromEnvironment();

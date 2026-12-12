@@ -1,4 +1,4 @@
-import 'package:ewarrant_mobile/app/theme/app_theme.dart';
+import 'package:ewarrant_mobile/core/theme/app_theme.dart';
 import 'package:ewarrant_mobile/core/network/connectivity_monitor.dart';
 import 'package:ewarrant_mobile/shared/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';

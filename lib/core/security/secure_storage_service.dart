@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../../features/auth/domain/auth_models.dart';
+import '../../features/authentication/domain/auth_models.dart';
 import '../errors/app_exception.dart';
 
 /// Encrypted credential storage interface supporting atomic token rotation.

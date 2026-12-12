@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/theme/app_colors.dart';
+import '../../core/theme/app_colors.dart';
 
 /// Standardized loading indicator for inline sections and full-screen states.
 class EwLoadingIndicator extends StatelessWidget {

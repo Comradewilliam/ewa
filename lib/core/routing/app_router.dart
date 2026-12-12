@@ -2,10 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/auth/domain/auth_state.dart';
-import '../../features/auth/presentation/auth_controller.dart';
-import '../../features/auth/presentation/login_screen.dart';
-import '../../features/auth/presentation/splash_screen.dart';
+import '../../features/authentication/domain/auth_state.dart';
+import '../../features/authentication/presentation/auth_controller.dart';
+import '../../features/authentication/presentation/login_screen.dart';
+import '../../features/authentication/presentation/splash_screen.dart';
 import '../../features/dashboard/presentation/cashier_dashboard_shell.dart';
 import '../../features/dashboard/presentation/owner_dashboard_shell.dart';
 import 'app_routes.dart';
