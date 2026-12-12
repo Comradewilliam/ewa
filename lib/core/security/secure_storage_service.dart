@@ -27,24 +27,26 @@ class FlutterSecureStorageAdapter implements SecureStorageService {
   static const String _tokensKey = 'ewarrant_v1_tokens';
 
   final FlutterSecureStorage _storage;
-  Future<void> _writeChain = Future<void>.value();
+  Future<void> _opChain = Future<void>.value();
 
   @override
-  Future<TokenData?> readTokens() async {
-    try {
-      final raw = await _storage.read(key: _tokensKey);
-      if (raw == null || raw.isEmpty) return null;
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return null;
-      return TokenData.fromJson(Map<String, dynamic>.from(decoded));
-    } catch (_) {
-      throw const StorageException();
-    }
+  Future<TokenData?> readTokens() {
+    return _enqueue<TokenData?>(() async {
+      try {
+        final raw = await _storage.read(key: _tokensKey);
+        if (raw == null || raw.isEmpty) return null;
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map) return null;
+        return TokenData.fromJson(Map<String, dynamic>.from(decoded));
+      } catch (_) {
+        throw const StorageException();
+      }
+    });
   }
 
   @override
   Future<void> replaceTokensAtomically(TokenData tokens) {
-    return _enqueue(() async {
+    return _enqueue<void>(() async {
       try {
         final serialized = jsonEncode(tokens.toJson());
         await _storage.write(key: _tokensKey, value: serialized);
@@ -56,7 +58,7 @@ class FlutterSecureStorageAdapter implements SecureStorageService {
 
   @override
   Future<void> clearTokens() {
-    return _enqueue(() async {
+    return _enqueue<void>(() async {
       try {
         await _storage.delete(key: _tokensKey);
       } catch (_) {
@@ -65,12 +67,12 @@ class FlutterSecureStorageAdapter implements SecureStorageService {
     });
   }
 
-  Future<void> _enqueue(Future<void> Function() action) {
-    final completer = Completer<void>();
-    _writeChain = _writeChain.then((_) async {
+  Future<T> _enqueue<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _opChain = _opChain.then((_) async {
       try {
-        await action();
-        completer.complete();
+        final result = await action();
+        completer.complete(result);
       } catch (e, st) {
         completer.completeError(e, st);
       }

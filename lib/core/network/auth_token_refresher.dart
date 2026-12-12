@@ -33,16 +33,29 @@ class AuthTokenRefresher {
 
   Completer<TokenData>? _inFlightRefresh;
   int _sessionGeneration = 0;
+  TokenData? _currentSessionTokens;
 
   /// Monotonically incremented whenever the active session is invalidated
   /// (for example on logout).
   int get sessionGeneration => _sessionGeneration;
+
+  /// Records tokens persisted for a newly established session in the current
+  /// generation so older generation cleanups cannot overwrite them.
+  Future<void> establishSessionTokens(TokenData tokens) async {
+    final generation = _sessionGeneration;
+    _currentSessionTokens = tokens;
+    await storage.replaceTokensAtomically(tokens);
+    if (_sessionGeneration != generation) {
+      await storage.clearTokens();
+    }
+  }
 
   /// Invalidates any in-flight refresh belonging to the current session
   /// generation so slow network completions cannot re-persist tokens after logout.
   void invalidateSession() {
     _sessionGeneration++;
     _inFlightRefresh = null;
+    _currentSessionTokens = null;
   }
 
   /// Ensures at most one refresh operation runs for the active generation.
@@ -90,15 +103,25 @@ class AuthTokenRefresher {
 
       await storage.replaceTokensAtomically(nextTokens);
 
-      // Guard against a logout racing between the check above and queueing the write.
+      // Guard against a logout (or logout + re-login) racing during storage write.
       if (_sessionGeneration != generation) {
-        await storage.clearTokens();
+        final newerSessionTokens = _currentSessionTokens;
+        if (newerSessionTokens != null) {
+          final newerGen = _sessionGeneration;
+          await storage.replaceTokensAtomically(newerSessionTokens);
+          if (_sessionGeneration != newerGen) {
+            await storage.clearTokens();
+          }
+        } else {
+          await storage.clearTokens();
+        }
         throw const UnauthorizedException(
           message: 'Session was invalidated while saving rotated tokens.',
           code: 'session_invalidated',
         );
       }
 
+      _currentSessionTokens = nextTokens;
       completer.complete(nextTokens);
     } catch (error, stackTrace) {
       final mapped = _normalizeError(error);

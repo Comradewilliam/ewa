@@ -1316,4 +1316,326 @@ void main() {
       );
     });
   });
+
+  group('Task 005B-Final Section A — Delayed Storage & Generation Concurrency', () {
+    test(
+      'paused refresh persistence resumed after logout leaves zero credentials and unauthenticated state',
+      () async {
+        final persistEntered = Completer<void>();
+        final releasePersist = Completer<void>();
+        final storage = _DelayedWriteStorage(
+          initialTokens: TokenData(
+            accessToken: 'acc-old',
+            refreshToken: 'ref-old',
+            expiresAt: DateTime.utc(2026, 12, 12, 12),
+          ),
+          onReplace: (tokens) async {
+            if (tokens.accessToken == 'acc-stale-rotated') {
+              if (!persistEntered.isCompleted) {
+                persistEntered.complete();
+              }
+              await releasePersist.future;
+            }
+          },
+        );
+
+        final refresher = AuthTokenRefresher(
+          storage: storage,
+          executor: (_) async => TokenData(
+            accessToken: 'acc-stale-rotated',
+            refreshToken: 'ref-stale-rotated',
+            expiresAt: DateTime.utc(2026, 12, 12, 15),
+          ),
+        );
+
+        final config = _testConfig();
+        final client = ApiClient(
+          config: config,
+          storage: storage,
+          logger: AppLogger(enabled: false),
+          idGenerator: IdempotencyKeyGenerator(),
+          tokenRefresher: refresher,
+          dioOverride: _buildStubDio(config, (_, _) async => _jsonResponse(200, <String, dynamic>{})),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            appConfigProvider.overrideWithValue(config),
+            secureStorageProvider.overrideWithValue(storage),
+            authTokenRefresherProvider.overrideWithValue(refresher),
+            apiClientProvider.overrideWithValue(client),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        // 1. Start refresh and pause inside token persistence.
+        final refreshFuture = refresher.refreshSerialized();
+        await persistEntered.future;
+
+        // 2. Execute logout and allow secure storage clearing to complete.
+        await container.read(authControllerProvider.notifier).logout();
+        expect(await storage.readTokens(), isNull);
+        expect(
+          container.read(authControllerProvider).status,
+          AuthStatus.unauthenticated,
+        );
+
+        // 3. Resume delayed refresh persistence operation.
+        releasePersist.complete();
+        await expectLater(
+          refreshFuture,
+          throwsA(
+            isA<UnauthorizedException>().having(
+              (e) => e.code,
+              'code',
+              'session_invalidated',
+            ),
+          ),
+        );
+
+        // 4 & 5. Assert zero credentials restored and state remains unauthenticated.
+        expect(await storage.readTokens(), isNull);
+        expect(
+          container.read(authControllerProvider).status,
+          AuthStatus.unauthenticated,
+        );
+      },
+    );
+
+    test(
+      'old refresh cannot overwrite a newly authenticated session (executor or persistence delay)',
+      () async {
+        final persistEntered = Completer<void>();
+        final releaseOldPersist = Completer<void>();
+        final storage = _DelayedWriteStorage(
+          initialTokens: TokenData(
+            accessToken: 'acc-user-a',
+            refreshToken: 'ref-user-a',
+            expiresAt: DateTime.utc(2026, 12, 12, 12),
+          ),
+          onReplace: (tokens) async {
+            if (tokens.accessToken == 'acc-user-a-rotated') {
+              if (!persistEntered.isCompleted) {
+                persistEntered.complete();
+              }
+              await releaseOldPersist.future;
+            }
+          },
+        );
+
+        final refresher = AuthTokenRefresher(
+          storage: storage,
+          executor: (_) async => TokenData(
+            accessToken: 'acc-user-a-rotated',
+            refreshToken: 'ref-user-a-rotated',
+            expiresAt: DateTime.utc(2026, 12, 12, 15),
+          ),
+        );
+
+        final config = _testConfig();
+        final container = ProviderContainer(
+          overrides: [
+            appConfigProvider.overrideWithValue(config),
+            secureStorageProvider.overrideWithValue(storage),
+            authTokenRefresherProvider.overrideWithValue(refresher),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final oldRefreshFuture = refresher.refreshSerialized();
+        await persistEntered.future;
+
+        // User A logs out, then User B logs in and establishes a fresh session.
+        await container.read(authControllerProvider.notifier).logout();
+        final userBTokens = TokenData(
+          accessToken: 'acc-user-b',
+          refreshToken: 'ref-user-b',
+          expiresAt: DateTime.utc(2026, 12, 12, 16),
+        );
+        await refresher.establishSessionTokens(userBTokens);
+
+        // Old User A delayed write resumes -> must never leave User A tokens or wipe User B.
+        releaseOldPersist.complete();
+        await expectLater(
+          oldRefreshFuture,
+          throwsA(
+            isA<UnauthorizedException>().having(
+              (e) => e.code,
+              'code',
+              'session_invalidated',
+            ),
+          ),
+        );
+
+        final stored = await storage.readTokens();
+        expect(stored?.accessToken, 'acc-user-b');
+        expect(stored?.refreshToken, 'ref-user-b');
+      },
+    );
+
+    test(
+      'concurrent logout calls with delayed storage clearing do not restore credentials',
+      () async {
+        final clearOneStarted = Completer<void>();
+        final releaseClearOne = Completer<void>();
+        var clearCount = 0;
+
+        final storage = _DelayedWriteStorage(
+          initialTokens: TokenData(
+            accessToken: 'acc-active',
+            refreshToken: 'ref-active',
+            expiresAt: DateTime.utc(2026, 12, 12, 15),
+          ),
+          onClear: () async {
+            clearCount++;
+            if (clearCount == 1) {
+              clearOneStarted.complete();
+              await releaseClearOne.future;
+            }
+          },
+        );
+
+        final refresher = AuthTokenRefresher(
+          storage: storage,
+          executor: (_) async => throw StateError('Unexpected refresh'),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            appConfigProvider.overrideWithValue(_testConfig()),
+            secureStorageProvider.overrideWithValue(storage),
+            authTokenRefresherProvider.overrideWithValue(refresher),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.read(authControllerProvider.notifier).enterMockShell(
+              FoundationUserRole.businessOwner,
+            );
+
+        final logout1 = container.read(authControllerProvider.notifier).logout();
+        await clearOneStarted.future;
+        final logout2 = container.read(authControllerProvider.notifier).logout();
+        releaseClearOne.complete();
+
+        await Future.wait([logout1, logout2]);
+
+        expect(await storage.readTokens(), isNull);
+        expect(
+          container.read(authControllerProvider).status,
+          AuthStatus.unauthenticated,
+        );
+      },
+    );
+
+    test(
+      'in-flight session restoration cannot update state after logout invalidates its generation',
+      () async {
+        final config = _testConfig();
+        final fixedNow = DateTime.utc(2026, 12, 12, 12);
+        final storage = _InMemoryStorage(
+          TokenData(
+            accessToken: 'acc-valid',
+            refreshToken: 'ref-valid',
+            expiresAt: fixedNow.add(const Duration(minutes: 10)),
+          ),
+        );
+
+        final contextRequestStarted = Completer<void>();
+        final releaseContextRequest = Completer<ResponseBody>();
+
+        final refresher = AuthTokenRefresher(
+          storage: storage,
+          executor: (_) async => throw StateError('Unexpected refresh'),
+        );
+        final client = ApiClient(
+          config: config,
+          storage: storage,
+          logger: AppLogger(enabled: false),
+          idGenerator: IdempotencyKeyGenerator(),
+          tokenRefresher: refresher,
+          dioOverride: _buildStubDio(config, (_, _) {
+            if (!contextRequestStarted.isCompleted) {
+              contextRequestStarted.complete();
+            }
+            return releaseContextRequest.future;
+          }),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            appConfigProvider.overrideWithValue(config),
+            clockProvider.overrideWithValue(() => fixedNow),
+            secureStorageProvider.overrideWithValue(storage),
+            authTokenRefresherProvider.overrideWithValue(refresher),
+            apiClientProvider.overrideWithValue(client),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final restoreFuture =
+            container.read(authControllerProvider.notifier).initializeSession();
+        await contextRequestStarted.future;
+
+        // Logout runs while /context request is in flight.
+        await container.read(authControllerProvider.notifier).logout();
+        expect(await storage.readTokens(), isNull);
+        expect(
+          container.read(authControllerProvider).status,
+          AuthStatus.unauthenticated,
+        );
+
+        // Delayed /context completes with authenticated Owner payload -> ignored.
+        releaseContextRequest.complete(
+          _jsonResponse(200, <String, dynamic>{
+            'success': true,
+            'data': <String, dynamic>{
+              'user': <String, dynamic>{'id': 9, 'role': 'business_owner'},
+              'business': <String, dynamic>{'id': 341},
+              'permissions': <String>[],
+              'stores': <Map<String, dynamic>>[],
+              'active_store_id': null,
+            },
+            'meta': <String, dynamic>{
+              'request_id': '0123456789abcdef0123456789abcdef',
+            },
+          }),
+        );
+        await restoreFuture;
+
+        expect(await storage.readTokens(), isNull);
+        expect(
+          container.read(authControllerProvider).status,
+          AuthStatus.unauthenticated,
+        );
+        expect(container.read(authControllerProvider).isAuthenticated, isFalse);
+      },
+    );
+  });
+}
+
+class _DelayedWriteStorage implements SecureStorageService {
+  _DelayedWriteStorage({
+    TokenData? initialTokens,
+    this.onReplace,
+    this.onClear,
+  }) : _tokens = initialTokens;
+
+  TokenData? _tokens;
+  final Future<void> Function(TokenData tokens)? onReplace;
+  final Future<void> Function()? onClear;
+
+  @override
+  Future<TokenData?> readTokens() async => _tokens;
+
+  @override
+  Future<void> replaceTokensAtomically(TokenData tokens) async {
+    await onReplace?.call(tokens);
+    _tokens = tokens;
+  }
+
+  @override
+  Future<void> clearTokens() async {
+    await onClear?.call();
+    _tokens = null;
+  }
 }

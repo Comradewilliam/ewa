@@ -125,6 +125,25 @@ void main() {
         throwsA(isA<StorageException>()),
       );
     });
+
+    test('serializes readTokens behind pending writes and deletes', () async {
+      final fake = _FakeFlutterSecureStorage();
+      final adapter = FlutterSecureStorageAdapter(storage: fake);
+      final tokens = TokenData(
+        accessToken: 'acc-seq',
+        refreshToken: 'ref-seq',
+        expiresAt: DateTime.utc(2026, 12, 12, 16),
+      );
+
+      final writeFuture = adapter.replaceTokensAtomically(tokens);
+      final readAfterWrite = adapter.readTokens();
+      final clearFuture = adapter.clearTokens();
+      final readAfterClear = adapter.readTokens();
+
+      await Future.wait([writeFuture, clearFuture]);
+      expect((await readAfterWrite)?.accessToken, 'acc-seq');
+      expect(await readAfterClear, isNull);
+    });
   });
 
   group('ConnectivityMonitor', () {
