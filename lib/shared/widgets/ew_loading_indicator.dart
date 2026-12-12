@@ -1,0 +1,44 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/theme/app_colors.dart';
+
+/// Standardized loading indicator for inline sections and full-screen states.
+class EwLoadingIndicator extends StatelessWidget {
+  const EwLoadingIndicator({
+    super.key,
+    this.message,
+    this.centered = true,
+  });
+
+  final String? message;
+  final bool centered;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const CircularProgressIndicator(
+          color: AppColors.primaryNavy,
+          strokeWidth: 3,
+        ),
+        if (message != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            message!,
+            style: Theme.of(context).textTheme.bodyMedium,
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ],
+    );
+
+    if (!centered) return content;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: content,
+      ),
+    );
+  }
+}
