@@ -29,7 +29,9 @@ enum AuthFailureKind {
   networkRecoverable,
   storage,
   unauthorized,
+  forbidden,
   configuration,
+  unexpected,
   validation,
 }
 

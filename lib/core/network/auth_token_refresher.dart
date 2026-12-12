@@ -16,12 +16,7 @@ import 'idempotency_key_generator.dart';
 typedef TokenRefreshExecutor = Future<TokenData> Function(String refreshToken);
 
 /// Serializes refresh-token rotation across concurrent requests and synchronizes
-/// refresh completion against logout / session-generation invalidation.
-///
-/// Because `POST /api/v1/auth/refresh` rotates the refresh token on every
-/// successful refresh, concurrent `401` responses share one in-flight
-/// refresh and atomically persist the new token pair only if the session
-/// generation has not been invalidated by logout.
+/// refresh and login token persistence across monotonic session generations.
 class AuthTokenRefresher {
   AuthTokenRefresher({
     required this.storage,
@@ -35,27 +30,63 @@ class AuthTokenRefresher {
   int _sessionGeneration = 0;
   TokenData? _currentSessionTokens;
 
-  /// Monotonically incremented whenever the active session is invalidated
-  /// (for example on logout).
+  /// Monotonically incremented whenever a session is established or invalidated.
   int get sessionGeneration => _sessionGeneration;
 
-  /// Records tokens persisted for a newly established session in the current
-  /// generation so older generation cleanups cannot overwrite them.
+  /// Whether the latest session generation currently holds an active session.
+  bool get hasActiveSession => _currentSessionTokens != null;
+
+  /// Establishes a newly authenticated session with its own monotonic generation
+  /// and persists its tokens, reconciling deterministically if superseded.
   Future<void> establishSessionTokens(TokenData tokens) async {
-    final generation = _sessionGeneration;
+    final generation = ++_sessionGeneration;
+    _inFlightRefresh = null;
     _currentSessionTokens = tokens;
-    await storage.replaceTokensAtomically(tokens);
+
+    try {
+      await storage.replaceTokensAtomically(tokens);
+    } catch (_) {
+      if (_sessionGeneration == generation) {
+        _currentSessionTokens = null;
+      } else {
+        await reconcileActiveSessionStorage();
+      }
+      rethrow;
+    }
+
     if (_sessionGeneration != generation) {
-      await storage.clearTokens();
+      await reconcileActiveSessionStorage();
+      throw const UnauthorizedException(
+        message: 'Session establishment was superseded by a newer transition.',
+        code: 'session_invalidated',
+      );
     }
   }
 
-  /// Invalidates any in-flight refresh belonging to the current session
-  /// generation so slow network completions cannot re-persist tokens after logout.
-  void invalidateSession() {
+  /// Reconciles storage so it converges to the newest generation's desired state
+  /// (either the active session's tokens or cleared storage if logged out).
+  Future<void> reconcileActiveSessionStorage() async {
+    while (true) {
+      final targetGeneration = _sessionGeneration;
+      final targetTokens = _currentSessionTokens;
+      if (targetTokens != null) {
+        await storage.replaceTokensAtomically(targetTokens);
+      } else {
+        await storage.clearTokens();
+      }
+      if (_sessionGeneration == targetGeneration) {
+        return;
+      }
+    }
+  }
+
+  /// Invalidates the current session generation (detaching any in-flight refresh)
+  /// and returns the new generation number.
+  int invalidateSession() {
     _sessionGeneration++;
     _inFlightRefresh = null;
     _currentSessionTokens = null;
+    return _sessionGeneration;
   }
 
   /// Ensures at most one refresh operation runs for the active generation.
@@ -96,25 +127,17 @@ class AuthTokenRefresher {
       final nextTokens = await executor(stored.refreshToken);
       if (_sessionGeneration != generation) {
         throw const UnauthorizedException(
-          message: 'Session was invalidated before rotated tokens could be saved.',
+          message:
+              'Session was invalidated before rotated tokens could be saved.',
           code: 'session_invalidated',
         );
       }
 
       await storage.replaceTokensAtomically(nextTokens);
 
-      // Guard against a logout (or logout + re-login) racing during storage write.
+      // Guard against logout or a newer session establishing while write ran.
       if (_sessionGeneration != generation) {
-        final newerSessionTokens = _currentSessionTokens;
-        if (newerSessionTokens != null) {
-          final newerGen = _sessionGeneration;
-          await storage.replaceTokensAtomically(newerSessionTokens);
-          if (_sessionGeneration != newerGen) {
-            await storage.clearTokens();
-          }
-        } else {
-          await storage.clearTokens();
-        }
+        await reconcileActiveSessionStorage();
         throw const UnauthorizedException(
           message: 'Session was invalidated while saving rotated tokens.',
           code: 'session_invalidated',
@@ -122,15 +145,44 @@ class AuthTokenRefresher {
       }
 
       _currentSessionTokens = nextTokens;
-      completer.complete(nextTokens);
-    } catch (error, stackTrace) {
-      final mapped = _normalizeError(error);
-      if (_sessionGeneration == generation &&
-          mapped is UnauthorizedException &&
-          mapped.code != 'session_invalidated') {
-        await storage.clearTokens();
+      if (!completer.isCompleted) {
+        completer.complete(nextTokens);
       }
-      completer.completeError(mapped, stackTrace);
+    } catch (error, stackTrace) {
+      var reportedError = _normalizeError(error);
+      var reportedStack = stackTrace;
+
+      if (_sessionGeneration == generation &&
+          reportedError is UnauthorizedException &&
+          reportedError.code != 'session_invalidated') {
+        try {
+          await storage.clearTokens();
+          if (_sessionGeneration == generation) {
+            _currentSessionTokens = null;
+          } else {
+            await reconcileActiveSessionStorage();
+          }
+        } catch (cleanupError, cleanupStack) {
+          // S-02: Preserve distinction between invalid refresh credentials and
+          // storage cleanup failures without leaving callers hung.
+          reportedError = cleanupError is StorageException
+              ? StorageException(
+                  message:
+                      'Refresh credentials were rejected (401), and clearing stored credentials failed: ${cleanupError.message}',
+                  code: 'session_cleanup_failed',
+                )
+              : const StorageException(
+                  message:
+                      'Refresh credentials were rejected (401), and clearing stored credentials failed.',
+                  code: 'session_cleanup_failed',
+                );
+          reportedStack = cleanupStack;
+        }
+      }
+
+      if (!completer.isCompleted) {
+        completer.completeError(reportedError, reportedStack);
+      }
     } finally {
       if (identical(_inFlightRefresh, completer)) {
         _inFlightRefresh = null;
@@ -186,15 +238,14 @@ class DioAuthRefreshExecutor {
   final Dio _dio;
 
   Future<TokenData> call(String refreshToken) async {
-    if (_config.apiBaseUrl.trim().isEmpty) {
-      throw const ConfigurationException(
-        message: 'API base URL is not configured for token refresh.',
-      );
-    }
-
+    final baseUri = EndpointPolicy.validateBaseUrl(_config.apiBaseUrl);
     final policy = EndpointPolicy.resolve(
       method: 'POST',
       path: '/auth/refresh',
+    );
+    EndpointPolicy.validateRequestDestination(
+      baseUri: baseUri,
+      rawPath: policy.normalizedPath,
     );
     assert(!policy.requiresAuth);
     assert(!policy.includeAppVariant);
@@ -229,7 +280,9 @@ class DioAuthRefreshExecutor {
         Map<String, dynamic>.from(rawData),
         (raw) {
           if (raw is! Map) {
-            throw const FormatException('Missing TokenData object in refresh response.');
+            throw const FormatException(
+              'Missing TokenData object in refresh response.',
+            );
           }
           return TokenData.fromJson(Map<String, dynamic>.from(raw));
         },
@@ -268,6 +321,16 @@ class DioAuthRefreshExecutor {
       );
       throw const ServerException(
         message: 'Malformed token refresh response payload.',
+        code: 'invalid_response',
+      );
+    } on TypeError catch (error) {
+      logger.warning(
+        'AUTH_REFRESH',
+        'Incompatible token refresh response schema',
+        <String, Object?>{'detail': error.toString()},
+      );
+      throw const ServerException(
+        message: 'Incompatible token refresh response schema.',
         code: 'invalid_response',
       );
     }

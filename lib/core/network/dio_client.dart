@@ -100,16 +100,32 @@ class ApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          if (_config.apiBaseUrl.trim().isEmpty &&
-              !options.path.startsWith('http')) {
+          final Uri baseUri;
+          try {
+            baseUri = EndpointPolicy.validateBaseUrl(_config.apiBaseUrl);
+            EndpointPolicy.validateRequestDestination(
+              baseUri: baseUri,
+              rawPath: options.path,
+            );
+            if (!EndpointPolicy.isAllowedResolvedUri(
+              baseUri: baseUri,
+              resolvedUri: options.uri,
+            )) {
+              throw const ValidationException(
+                message:
+                    'Outgoing request destination escapes configured API origin or /api/v1 prefix.',
+                code: 'external_url_rejected',
+              );
+            }
+          } on AppException catch (error) {
+            // S-01: Reject external/invalid destinations BEFORE reading tokens or
+            // attaching Authorization headers.
+            _removeHeaderCaseInsensitive(options.headers, 'Authorization');
             handler.reject(
               DioException(
                 requestOptions: options,
                 type: DioExceptionType.unknown,
-                error: const ConfigurationException(
-                  message:
-                      'API base URL is not configured for the active environment.',
-                ),
+                error: error,
               ),
             );
             return;
@@ -356,13 +372,19 @@ class ApiClient {
     CancelToken? cancelToken,
     required T Function(Object? responseData) parser,
   }) async {
-    final policy = EndpointPolicy.resolve(method: method, path: path);
+    // S-01: Validate configured API origin + /api/v1 prefix and reject
+    // non-relative / external / suspicious paths before any transport or auth.
+    final baseUri = EndpointPolicy.validateBaseUrl(_config.apiBaseUrl);
+    final resolvedUri = EndpointPolicy.validateRequestDestination(
+      baseUri: baseUri,
+      rawPath: path,
+    );
+    final targetPath = EndpointPolicy.extractCanonicalRelativeTarget(
+      baseUri: baseUri,
+      resolvedUri: resolvedUri,
+    );
 
-    if (_config.apiBaseUrl.trim().isEmpty && !path.startsWith('http')) {
-      throw const ConfigurationException(
-        message: 'API base URL is not configured for the active environment.',
-      );
-    }
+    final policy = EndpointPolicy.resolve(method: method, path: targetPath);
 
     final sanitizedHeaders = <String, dynamic>{...?headers};
     final candidateKey = idempotencyKey ??
@@ -391,7 +413,7 @@ class ApiClient {
 
     try {
       final response = await _dio.request<Object?>(
-        path,
+        targetPath,
         data: data,
         queryParameters: queryParameters,
         cancelToken: cancelToken,

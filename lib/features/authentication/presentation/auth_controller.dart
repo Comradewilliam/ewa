@@ -92,11 +92,34 @@ class AuthController extends Notifier<AuthState> {
       );
     } on UnauthorizedException catch (error) {
       if (refresher.sessionGeneration != startGeneration) return;
-      await storage.clearTokens();
+      try {
+        await storage.clearTokens();
+      } on StorageException catch (cleanupError) {
+        if (refresher.sessionGeneration != startGeneration) return;
+        state = AuthState.error(
+          cleanupError.message,
+          failureKind: AuthFailureKind.storage,
+        );
+        return;
+      } catch (_) {
+        if (refresher.sessionGeneration != startGeneration) return;
+        state = const AuthState.error(
+          'Session was rejected (401), and clearing stored credentials failed.',
+          failureKind: AuthFailureKind.storage,
+        );
+        return;
+      }
       if (refresher.sessionGeneration != startGeneration) return;
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.unauthorized,
+      );
+    } on ForbiddenException catch (error) {
+      // 403 does not prove invalid credentials and must not suggest network retry.
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.forbidden,
       );
     } on StorageException catch (error) {
       if (refresher.sessionGeneration != startGeneration) return;
@@ -109,7 +132,18 @@ class AuthController extends Notifier<AuthState> {
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.configuration,
-        canRetryRestore: true,
+      );
+    } on FormatException catch (_) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = const AuthState.error(
+        'Received a malformed session context payload from the server.',
+        failureKind: AuthFailureKind.configuration,
+      );
+    } on TypeError catch (_) {
+      if (refresher.sessionGeneration != startGeneration) return;
+      state = const AuthState.error(
+        'Received an incompatible session context schema from the server.',
+        failureKind: AuthFailureKind.configuration,
       );
     } on NetworkTimeoutException catch (error) {
       if (refresher.sessionGeneration != startGeneration) return;
@@ -127,6 +161,13 @@ class AuthController extends Notifier<AuthState> {
       );
     } on ServerException catch (error) {
       if (refresher.sessionGeneration != startGeneration) return;
+      if (error.code == 'invalid_response') {
+        state = AuthState.error(
+          error.message,
+          failureKind: AuthFailureKind.configuration,
+        );
+        return;
+      }
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.networkRecoverable,
@@ -140,11 +181,11 @@ class AuthController extends Notifier<AuthState> {
         canRetryRestore: true,
       );
     } catch (_) {
+      // Do not misclassify unexpected application errors as network retry failures.
       if (refresher.sessionGeneration != startGeneration) return;
       state = const AuthState.error(
-        'Unable to restore session due to a temporary network or server error.',
-        failureKind: AuthFailureKind.networkRecoverable,
-        canRetryRestore: true,
+        'An unexpected application error occurred while restoring the session.',
+        failureKind: AuthFailureKind.unexpected,
       );
     }
   }
@@ -236,11 +277,19 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
-  /// Invalidates any in-flight refresh generation before clearing stored tokens
-  /// so a concurrent refresh cannot re-persist credentials after logout.
+  /// Invalidates the current session generation before clearing stored tokens
+  /// so concurrent refreshes or delayed writes cannot resurrect credentials,
+  /// and reconciles storage if a newer session starts before clearing completes.
   Future<void> logout() async {
-    ref.read(authTokenRefresherProvider).invalidateSession();
+    final refresher = ref.read(authTokenRefresherProvider);
+    final logoutGeneration = refresher.invalidateSession();
     await ref.read(secureStorageProvider).clearTokens();
+    if (refresher.sessionGeneration != logoutGeneration) {
+      await refresher.reconcileActiveSessionStorage();
+      if (refresher.hasActiveSession) {
+        return;
+      }
+    }
     state = const AuthState.unauthenticated();
   }
 }

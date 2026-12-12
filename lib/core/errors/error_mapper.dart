@@ -26,6 +26,12 @@ class ErrorMapper {
         return fromResponse(error.response);
 
       case DioExceptionType.unknown:
+        if (error.error is FormatException || error.error is TypeError) {
+          return const ServerException(
+            message: 'Received malformed or incompatible JSON from the server.',
+            code: 'invalid_response',
+          );
+        }
         return const BackendUnreachableException();
     }
   }
