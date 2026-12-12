@@ -15,6 +15,18 @@ import 'idempotency_key_generator.dart';
 
 typedef TokenRefreshExecutor = Future<TokenData> Function(String refreshToken);
 
+/// Explicit in-memory validity state shared between [AuthTokenRefresher],
+/// `AuthController`, and `ApiClient`.
+///
+/// Prevents reuse of stale tokens on disk if `clearTokens()` fails after
+/// logout or definitive `401` refresh rejection, while supporting cold-start
+/// restoration after app restart.
+enum InMemorySessionState {
+  uninitialized,
+  active,
+  invalidated,
+}
+
 /// Serializes refresh-token rotation across concurrent requests and synchronizes
 /// refresh and login token persistence across monotonic session generations.
 class AuthTokenRefresher {
@@ -28,13 +40,50 @@ class AuthTokenRefresher {
 
   Completer<TokenData>? _inFlightRefresh;
   int _sessionGeneration = 0;
+  InMemorySessionState _sessionState = InMemorySessionState.uninitialized;
   TokenData? _currentSessionTokens;
 
   /// Monotonically incremented whenever a session is established or invalidated.
   int get sessionGeneration => _sessionGeneration;
 
-  /// Whether the latest session generation currently holds an active session.
-  bool get hasActiveSession => _currentSessionTokens != null;
+  /// Explicit in-memory session validity state.
+  InMemorySessionState get sessionState => _sessionState;
+
+  /// Whether a session is currently marked active in memory.
+  bool get hasActiveSession =>
+      _sessionState == InMemorySessionState.active &&
+      _currentSessionTokens != null;
+
+  /// Whether the current in-memory session has been invalidated (logout or
+  /// definitive 401), even if local `clearTokens()` failed.
+  bool get isSessionInvalidated =>
+      _sessionState == InMemorySessionState.invalidated;
+
+  /// Establishes an already-persisted restored session as active in memory
+  /// prior to executing protected restoration requests (e.g. `GET /context`).
+  ///
+  /// Throws [UnauthorizedException] if [expectedGeneration] has already been
+  /// invalidated (for example by an overlapping logout).
+  void activateRestoredSession(
+    TokenData tokens, {
+    required int expectedGeneration,
+  }) {
+    if (_sessionGeneration != expectedGeneration) {
+      throw const UnauthorizedException(
+        message: 'Session was invalidated during restoration.',
+        code: 'session_invalidated',
+      );
+    }
+    _currentSessionTokens = tokens;
+    _sessionState = InMemorySessionState.active;
+  }
+
+  /// Marks bootstrap completion with no stored credentials.
+  void markNoStoredSession({required int expectedGeneration}) {
+    if (_sessionGeneration != expectedGeneration) return;
+    _currentSessionTokens = null;
+    _sessionState = InMemorySessionState.invalidated;
+  }
 
   /// Establishes a newly authenticated session with its own monotonic generation
   /// and persists its tokens, reconciling deterministically if superseded.
@@ -42,12 +91,14 @@ class AuthTokenRefresher {
     final generation = ++_sessionGeneration;
     _inFlightRefresh = null;
     _currentSessionTokens = tokens;
+    _sessionState = InMemorySessionState.active;
 
     try {
       await storage.replaceTokensAtomically(tokens);
     } catch (_) {
       if (_sessionGeneration == generation) {
         _currentSessionTokens = null;
+        _sessionState = InMemorySessionState.invalidated;
       } else {
         await reconcileActiveSessionStorage();
       }
@@ -68,7 +119,10 @@ class AuthTokenRefresher {
   Future<void> reconcileActiveSessionStorage() async {
     while (true) {
       final targetGeneration = _sessionGeneration;
-      final targetTokens = _currentSessionTokens;
+      final targetTokens =
+          _sessionState == InMemorySessionState.active
+              ? _currentSessionTokens
+              : null;
       if (targetTokens != null) {
         await storage.replaceTokensAtomically(targetTokens);
       } else {
@@ -80,17 +134,27 @@ class AuthTokenRefresher {
     }
   }
 
-  /// Invalidates the current session generation (detaching any in-flight refresh)
-  /// and returns the new generation number.
+  /// Synchronously invalidates the current session generation in memory
+  /// (detaching any in-flight refresh) and returns the new generation number.
   int invalidateSession() {
     _sessionGeneration++;
     _inFlightRefresh = null;
     _currentSessionTokens = null;
+    _sessionState = InMemorySessionState.invalidated;
     return _sessionGeneration;
   }
 
   /// Ensures at most one refresh operation runs for the active generation.
   Future<TokenData> refreshSerialized() {
+    if (_sessionState == InMemorySessionState.invalidated) {
+      return Future<TokenData>.error(
+        const UnauthorizedException(
+          message: 'Session has been invalidated; please sign in again.',
+          code: 'session_invalidated',
+        ),
+      );
+    }
+
     final existing = _inFlightRefresh;
     if (existing != null) {
       return existing.future;
@@ -110,7 +174,8 @@ class AuthTokenRefresher {
   }) async {
     try {
       final stored = await storage.readTokens();
-      if (_sessionGeneration != generation) {
+      if (_sessionGeneration != generation ||
+          _sessionState == InMemorySessionState.invalidated) {
         throw const UnauthorizedException(
           message: 'Session was invalidated during token refresh.',
           code: 'session_invalidated',
@@ -125,7 +190,8 @@ class AuthTokenRefresher {
       }
 
       final nextTokens = await executor(stored.refreshToken);
-      if (_sessionGeneration != generation) {
+      if (_sessionGeneration != generation ||
+          _sessionState == InMemorySessionState.invalidated) {
         throw const UnauthorizedException(
           message:
               'Session was invalidated before rotated tokens could be saved.',
@@ -145,6 +211,7 @@ class AuthTokenRefresher {
       }
 
       _currentSessionTokens = nextTokens;
+      _sessionState = InMemorySessionState.active;
       if (!completer.isCompleted) {
         completer.complete(nextTokens);
       }
@@ -155,16 +222,18 @@ class AuthTokenRefresher {
       if (_sessionGeneration == generation &&
           reportedError is UnauthorizedException &&
           reportedError.code != 'session_invalidated') {
+        // S-06: Mark the session invalidated in memory IMMEDIATELY before
+        // attempting storage deletion, so even if clearTokens() throws, stale
+        // stored tokens cannot be reused by ApiClient or refreshSerialized().
+        _currentSessionTokens = null;
+        _sessionState = InMemorySessionState.invalidated;
+
         try {
           await storage.clearTokens();
-          if (_sessionGeneration == generation) {
-            _currentSessionTokens = null;
-          } else {
+          if (_sessionGeneration != generation) {
             await reconcileActiveSessionStorage();
           }
         } catch (cleanupError, cleanupStack) {
-          // S-02: Preserve distinction between invalid refresh credentials and
-          // storage cleanup failures without leaving callers hung.
           reportedError = cleanupError is StorageException
               ? StorageException(
                   message:
@@ -207,8 +276,8 @@ class AuthTokenRefresher {
 
 /// Dedicated unauthenticated transport executor for `POST /auth/refresh`.
 ///
-/// Kept isolated from `ApiClient` to eliminate circular Riverpod dependencies
-/// and prevent recursive 401 refresh interceptor loops.
+/// Explicitly disables HTTP redirects (`followRedirects: false`, `maxRedirects: 0`)
+/// and rejects any 3xx response to eliminate redirect-based leakage or downgrade.
 class DioAuthRefreshExecutor {
   DioAuthRefreshExecutor({
     required AppConfig config,
@@ -224,6 +293,8 @@ class DioAuthRefreshExecutor {
                 connectTimeout: config.connectTimeout,
                 receiveTimeout: config.receiveTimeout,
                 sendTimeout: config.sendTimeout,
+                followRedirects: false,
+                maxRedirects: 0,
                 headers: const <String, Object?>{
                   'Accept': 'application/json',
                   'Content-Type': 'application/json',
@@ -236,6 +307,27 @@ class DioAuthRefreshExecutor {
   final IdempotencyKeyGenerator idGenerator;
   final ConnectivityMonitor? connectivityMonitor;
   final Dio _dio;
+
+  static AppException _rejectRedirectResponse({
+    required Uri baseUri,
+    required Response<dynamic> response,
+  }) {
+    final location = response.headers.value('location');
+    if (location != null && location.trim().isNotEmpty) {
+      // Surface specific unsafe redirect diagnostics if destination violates origin/TLS.
+      EndpointPolicy.validateRedirectLocation(
+        baseUri: baseUri,
+        requestUri: response.requestOptions.uri,
+        location: location,
+      );
+    }
+    return ValidationException(
+      message:
+          'Unexpected HTTP ${response.statusCode} redirect on POST /auth/refresh rejected.',
+      code: 'unexpected_redirect_rejected',
+      statusCode: response.statusCode ?? 302,
+    );
+  }
 
   Future<TokenData> call(String refreshToken) async {
     final baseUri = EndpointPolicy.validateBaseUrl(_config.apiBaseUrl);
@@ -256,6 +348,8 @@ class DioAuthRefreshExecutor {
         policy.normalizedPath,
         data: RefreshRequest(refreshToken: refreshToken).toJson(),
         options: Options(
+          followRedirects: false,
+          maxRedirects: 0,
           headers: <String, Object?>{
             'Accept': 'application/json',
             'Content-Type': 'application/json',
@@ -263,6 +357,11 @@ class DioAuthRefreshExecutor {
           },
         ),
       );
+
+      final status = response.statusCode;
+      if (status != null && status >= 300 && status < 400) {
+        throw _rejectRedirectResponse(baseUri: baseUri, response: response);
+      }
 
       connectivityMonitor?.reportBackendReachability(
         BackendReachabilityStatus.reachable,
@@ -289,12 +388,18 @@ class DioAuthRefreshExecutor {
       );
       return envelope.data;
     } on DioException catch (error) {
+      final response = error.response;
+      final status = response?.statusCode;
+      if (response != null && status != null && status >= 300 && status < 400) {
+        throw _rejectRedirectResponse(baseUri: baseUri, response: response);
+      }
+
       if (error.type == DioExceptionType.connectionError ||
           error.type == DioExceptionType.connectionTimeout) {
         connectivityMonitor?.reportBackendReachability(
           BackendReachabilityStatus.unreachable,
         );
-      } else if (error.response != null) {
+      } else if (response != null) {
         connectivityMonitor?.reportBackendReachability(
           BackendReachabilityStatus.reachable,
         );
@@ -304,7 +409,7 @@ class DioAuthRefreshExecutor {
         'AUTH_REFRESH',
         'Token refresh failed',
         <String, Object?>{
-          'status': error.response?.statusCode,
+          'status': status,
           'type': error.type.name,
         },
       );

@@ -166,10 +166,96 @@ class EndpointPolicy {
     final cleanBasePath = baseUri.path.replaceFirst(RegExp(r'/+$'), '');
     return resolvedUri.scheme == baseUri.scheme &&
         resolvedUri.host == baseUri.host &&
-        resolvedUri.port == baseUri.port &&
+        effectivePort(resolvedUri) == effectivePort(baseUri) &&
         resolvedUri.userInfo.isEmpty &&
         !resolvedUri.hasFragment &&
         resolvedUri.path.startsWith('$cleanBasePath/');
+  }
+
+  /// Returns the effective TCP port for HTTP/HTTPS URIs.
+  static int effectivePort(Uri uri) {
+    if (uri.hasPort) return uri.port;
+    return uri.scheme == 'https' ? 443 : 80;
+  }
+
+  /// Validates a redirect `Location` header strictly against [baseUri] and [requestUri].
+  ///
+  /// Rejects missing/malformed headers, protocol downgrades (HTTPS -> HTTP),
+  /// external hosts or subdomains, and paths escaping `/api/v1`.
+  static Uri validateRedirectLocation({
+    required Uri baseUri,
+    required Uri requestUri,
+    required String? location,
+  }) {
+    final raw = location?.trim();
+    if (raw == null || raw.isEmpty) {
+      throw const ValidationException(
+        message: 'Redirect response did not provide a Location header.',
+        code: 'redirect_missing_location',
+      );
+    }
+
+    if (raw.contains(RegExp(r'[\x00-\x1F\x7F\\#]')) ||
+        RegExp(r'\s').hasMatch(raw)) {
+      throw const ValidationException(
+        message: 'Redirect Location contains invalid characters.',
+        code: 'unsafe_redirect_destination',
+      );
+    }
+
+    final Uri target;
+    if (raw.startsWith('//')) {
+      target = Uri.parse('${baseUri.scheme}:$raw');
+    } else {
+      final parsed = Uri.tryParse(raw);
+      if (parsed == null) {
+        throw const ValidationException(
+          message: 'Redirect Location could not be parsed.',
+          code: 'unsafe_redirect_destination',
+        );
+      }
+      target = parsed.hasScheme ? parsed : requestUri.resolveUri(parsed);
+    }
+
+    if (target.userInfo.isNotEmpty || target.hasFragment) {
+      throw const ValidationException(
+        message: 'Redirect Location contains disallowed URL components.',
+        code: 'unsafe_redirect_destination',
+      );
+    }
+
+    if (baseUri.scheme == 'https' && target.scheme != 'https') {
+      throw const ValidationException(
+        message: 'Redirect downgrading from HTTPS to HTTP is rejected.',
+        code: 'insecure_redirect_downgrade',
+      );
+    }
+
+    if (target.scheme != baseUri.scheme ||
+        target.host.toLowerCase() != baseUri.host.toLowerCase() ||
+        effectivePort(target) != effectivePort(baseUri)) {
+      throw const ValidationException(
+        message:
+            'Redirects to external hosts, ports, or subdomains are rejected.',
+        code: 'unsafe_redirect_destination',
+      );
+    }
+
+    final cleanBasePath = baseUri.path.replaceFirst(RegExp(r'/+$'), '');
+    final segments = target.path
+        .split('/')
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+    if (segments.any((s) => s == '.' || s == '..') ||
+        !target.path.startsWith('$cleanBasePath/')) {
+      throw const ValidationException(
+        message:
+            'Redirects escaping the configured /api/v1 prefix are rejected.',
+        code: 'unsafe_redirect_path',
+      );
+    }
+
+    return target;
   }
 
   /// Extracts the `/...` endpoint path + optional query relative to [baseUri].

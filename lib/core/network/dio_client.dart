@@ -14,13 +14,15 @@ import 'idempotency_key_generator.dart';
 /// Base HTTP client configured for the documented `/api/v1` contract.
 ///
 /// Safeguards:
-/// - Enforces centralized [EndpointPolicy] rules for `Authorization`,
-///   `X-App-Variant`, `Idempotency-Key`, and refresh-retry eligibility.
+/// - Enforces centralized [EndpointPolicy] rules for destination origin,
+///   `/api/v1` prefix, `Authorization`, `X-App-Variant`, `Idempotency-Key`,
+///   and refresh-retry eligibility.
+/// - Explicitly disables automatic HTTP redirects (`followRedirects: false`,
+///   `maxRedirects: 0`) and rejects unexpected 3xx responses by default.
+/// - Refuses stale stored tokens if the shared [AuthTokenRefresher] marks
+///   the current in-memory session invalidated (`S-06`).
 /// - Rejects documented idempotent mutations when a valid UUID
 ///   `Idempotency-Key` is missing.
-/// - Does NOT automatically replay arbitrary non-idempotent mutations after `401`
-///   or any HTTP `5xx`/network failures.
-/// - Propagates refresh transport/storage errors instead of masking them as `401`.
 /// - Keeps the underlying [Dio] transport private to prevent policy bypasses.
 class ApiClient {
   ApiClient({
@@ -39,6 +41,8 @@ class ApiClient {
                 connectTimeout: config.connectTimeout,
                 receiveTimeout: config.receiveTimeout,
                 sendTimeout: config.sendTimeout,
+                followRedirects: false,
+                maxRedirects: 0,
                 headers: <String, Object?>{
                   'Accept': 'application/json',
                   'Content-Type': 'application/json',
@@ -56,10 +60,14 @@ class ApiClient {
   final AuthTokenRefresher? tokenRefresher;
   final Dio _dio;
 
+  static const int maxManualRedirects = 2;
   static const Set<String> _idempotentMethods = <String>{'GET', 'HEAD', 'OPTIONS'};
 
   static bool isIdempotentMethod(String method) =>
       _idempotentMethods.contains(method.toUpperCase());
+
+  static bool _isRedirectStatus(int? statusCode) =>
+      statusCode != null && statusCode >= 300 && statusCode < 400;
 
   static void _removeHeaderCaseInsensitive(
     Map<String, dynamic> headers,
@@ -96,10 +104,91 @@ class ApiClient {
     );
   }
 
+  Future<Response<dynamic>?> _tryValidatedManualRedirect(
+    Response<dynamic> redirectResponse,
+  ) async {
+    final requestOptions = redirectResponse.requestOptions;
+    final baseUri = EndpointPolicy.validateBaseUrl(_config.apiBaseUrl);
+    final location = redirectResponse.headers.value('location');
+
+    if (location != null && location.trim().isNotEmpty) {
+      // Always validate destination first so unsafe Location headers produce
+      // explicit security errors even when manual redirects are disabled.
+      final targetUri = EndpointPolicy.validateRedirectLocation(
+        baseUri: baseUri,
+        requestUri: requestOptions.uri,
+        location: location,
+      );
+
+      final allowManual =
+          requestOptions.extra['allowSameOriginRedirect'] == true &&
+              isIdempotentMethod(requestOptions.method);
+      if (!allowManual) {
+        throw ValidationException(
+          message:
+              'Unexpected HTTP ${redirectResponse.statusCode} redirect on ${requestOptions.method} ${requestOptions.path} rejected.',
+          code: 'unexpected_redirect_rejected',
+          statusCode: redirectResponse.statusCode ?? 302,
+        );
+      }
+
+      final currentRedirects =
+          (requestOptions.extra['_redirectCount'] as int?) ?? 0;
+      if (currentRedirects >= maxManualRedirects) {
+        throw ValidationException(
+          message: 'Maximum manual redirect limit ($maxManualRedirects) exceeded.',
+          code: 'redirect_loop_rejected',
+          statusCode: redirectResponse.statusCode ?? 302,
+        );
+      }
+
+      final nextRelativeTarget = EndpointPolicy.extractCanonicalRelativeTarget(
+        baseUri: baseUri,
+        resolvedUri: targetUri,
+      );
+
+      final sanitizedHeaders = Map<String, dynamic>.from(requestOptions.headers);
+      _removeHeaderCaseInsensitive(sanitizedHeaders, 'Authorization');
+      _removeHeaderCaseInsensitive(sanitizedHeaders, 'Idempotency-Key');
+      _removeHeaderCaseInsensitive(sanitizedHeaders, 'X-App-Variant');
+
+      final nextOptions = RequestOptions(
+        path: nextRelativeTarget,
+        method: requestOptions.method,
+        baseUrl: requestOptions.baseUrl,
+        queryParameters: null,
+        headers: sanitizedHeaders,
+        cancelToken: requestOptions.cancelToken,
+        connectTimeout: requestOptions.connectTimeout,
+        receiveTimeout: requestOptions.receiveTimeout,
+        sendTimeout: requestOptions.sendTimeout,
+        followRedirects: false,
+        maxRedirects: 0,
+        extra: <String, Object?>{
+          ...requestOptions.extra,
+          '_redirectCount': currentRedirects + 1,
+        },
+      );
+
+      return _dio.fetch<dynamic>(nextOptions);
+    }
+
+    throw ValidationException(
+      message:
+          'Unexpected HTTP ${redirectResponse.statusCode} redirect without Location header rejected.',
+      code: 'redirect_missing_location',
+      statusCode: redirectResponse.statusCode ?? 302,
+    );
+  }
+
   void _configureInterceptors() {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          // S-05: Always enforce disabled automatic redirects on the transport.
+          options.followRedirects = false;
+          options.maxRedirects = 0;
+
           final Uri baseUri;
           try {
             baseUri = EndpointPolicy.validateBaseUrl(_config.apiBaseUrl);
@@ -144,20 +233,36 @@ class ApiClient {
             options.headers['X-App-Variant'] = _config.appVariant;
           }
 
-          // H-04: Authorization must be omitted from public endpoints (/health,
-          // /auth/login, /auth/refresh) and injected cleanly for auth endpoints.
+          // H-04 & S-06: Authorization must be omitted from public endpoints and
+          // must never reuse stale stored tokens once session is invalidated.
           _removeHeaderCaseInsensitive(options.headers, 'Authorization');
           if (policy.requiresAuth) {
+            if (tokenRefresher?.isSessionInvalidated ?? false) {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.unknown,
+                  error: const UnauthorizedException(
+                    message:
+                        'Session has been invalidated; stale stored credentials cannot be reused.',
+                    code: 'session_invalidated',
+                  ),
+                ),
+              );
+              return;
+            }
+
             try {
               final tokens = await storage.readTokens();
-              if (options.extra['_retriedAfterRefresh'] == true &&
-                  (tokens == null || tokens.accessToken.isEmpty)) {
+              if ((tokenRefresher?.isSessionInvalidated ?? false) ||
+                  (options.extra['_retriedAfterRefresh'] == true &&
+                      (tokens == null || tokens.accessToken.isEmpty))) {
                 handler.reject(
                   DioException(
                     requestOptions: options,
                     type: DioExceptionType.unknown,
                     error: const UnauthorizedException(
-                      message: 'Session was cleared before retry could execute.',
+                      message: 'Session was cleared before request could execute.',
                       code: 'session_invalidated',
                     ),
                   ),
@@ -233,7 +338,30 @@ class ApiClient {
 
           handler.next(options);
         },
-        onResponse: (response, handler) {
+        onResponse: (response, handler) async {
+          if (_isRedirectStatus(response.statusCode)) {
+            try {
+              final redirected = await _tryValidatedManualRedirect(response);
+              if (redirected != null) {
+                handler.resolve(redirected);
+                return;
+              }
+            } on AppException catch (error) {
+              handler.reject(
+                DioException(
+                  requestOptions: response.requestOptions,
+                  response: response,
+                  type: DioExceptionType.unknown,
+                  error: error,
+                ),
+              );
+              return;
+            } on DioException catch (error) {
+              handler.reject(error);
+              return;
+            }
+          }
+
           connectivityMonitor?.reportBackendReachability(
             BackendReachabilityStatus.reachable,
           );
@@ -244,6 +372,30 @@ class ApiClient {
           handler.next(response);
         },
         onError: (error, handler) async {
+          if (_isRedirectStatus(error.response?.statusCode)) {
+            try {
+              final redirected =
+                  await _tryValidatedManualRedirect(error.response!);
+              if (redirected != null) {
+                handler.resolve(redirected);
+                return;
+              }
+            } on AppException catch (redirectError) {
+              handler.reject(
+                DioException(
+                  requestOptions: error.requestOptions,
+                  response: error.response,
+                  type: DioExceptionType.unknown,
+                  error: redirectError,
+                ),
+              );
+              return;
+            } on DioException catch (redirectDioError) {
+              handler.reject(redirectDioError);
+              return;
+            }
+          }
+
           if (error.type == DioExceptionType.connectionError ||
               error.type == DioExceptionType.connectionTimeout) {
             connectivityMonitor?.reportBackendReachability(
@@ -264,23 +416,22 @@ class ApiClient {
               error.requestOptions.extra['allowRetryAfterAuthRefresh'] == false;
           final alreadyRetried =
               error.requestOptions.extra['_retriedAfterRefresh'] == true;
+          final refresher = tokenRefresher;
           final isEligibleForRefreshRetry = error.response?.statusCode == 401 &&
               policy.requiresAuth &&
               policy.retryAfterAuthRefresh &&
               !isRetryExplicitlyDisabled &&
               !alreadyRetried &&
-              tokenRefresher != null;
+              refresher != null &&
+              !refresher.isSessionInvalidated;
 
           if (isEligibleForRefreshRetry) {
-            final refresher = tokenRefresher!;
             final generationAtStart = refresher.sessionGeneration;
 
             final TokenData nextTokens;
             try {
               nextTokens = await refresher.refreshSerialized();
             } catch (refreshError) {
-              // H-02: Preserve refresh network/timeout/storage failures rather
-              // than falling back to the stale 401 DioException.
               final mapped = _mapError(refreshError);
               logger.warning(
                 'API',
@@ -300,8 +451,9 @@ class ApiClient {
               return;
             }
 
-            // H-03: Never retry if the session was logged out while refreshing.
-            if (refresher.sessionGeneration != generationAtStart) {
+            // H-03 & S-06: Never retry if session was invalidated while refreshing.
+            if (refresher.sessionGeneration != generationAtStart ||
+                refresher.isSessionInvalidated) {
               handler.reject(
                 DioException(
                   requestOptions: error.requestOptions,
@@ -316,6 +468,8 @@ class ApiClient {
             }
 
             final retryOptions = error.requestOptions;
+            retryOptions.followRedirects = false;
+            retryOptions.maxRedirects = 0;
             retryOptions.extra['_retriedAfterRefresh'] = true;
             retryOptions.headers['Authorization'] =
                 'Bearer ${nextTokens.accessToken}';
@@ -359,8 +513,9 @@ class ApiClient {
   /// Executes a typed request governed by centralized [EndpointPolicy] rules
   /// and maps failures cleanly to [AppException].
   ///
-  /// Non-idempotent requests are NEVER auto-retried after HTTP 5xx, timeouts,
-  /// or authentication failures.
+  /// Automatic HTTP redirects are disabled (`followRedirects: false`, `maxRedirects: 0`).
+  /// Unexpected 3xx responses are rejected unless [allowSameOriginRedirect] is
+  /// explicitly opted in on safe idempotent GET/HEAD/OPTIONS calls.
   Future<T> request<T>(
     String path, {
     required String method,
@@ -369,6 +524,7 @@ class ApiClient {
     Map<String, dynamic>? headers,
     String? idempotencyKey,
     bool? allowRetryAfterAuthRefresh,
+    bool allowSameOriginRedirect = false,
     CancelToken? cancelToken,
     required T Function(Object? responseData) parser,
   }) async {
@@ -419,9 +575,12 @@ class ApiClient {
         cancelToken: cancelToken,
         options: Options(
           method: policy.normalizedMethod,
+          followRedirects: false,
+          maxRedirects: 0,
           headers: sanitizedHeaders,
           extra: <String, Object?>{
             'allowRetryAfterAuthRefresh': ?allowRetryAfterAuthRefresh,
+            'allowSameOriginRedirect': allowSameOriginRedirect,
           },
         ),
       );

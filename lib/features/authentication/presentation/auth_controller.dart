@@ -62,6 +62,7 @@ class AuthController extends Notifier<AuthState> {
     if (refresher.sessionGeneration != startGeneration) return;
 
     if (storedTokens == null) {
+      refresher.markNoStoredSession(expectedGeneration: startGeneration);
       state = const AuthState.unauthenticated();
       return;
     }
@@ -70,6 +71,13 @@ class AuthController extends Notifier<AuthState> {
       if (storedTokens.isExpiredAt(now)) {
         await refresher.refreshSerialized();
         if (refresher.sessionGeneration != startGeneration) return;
+      } else {
+        // S-06: Explicitly establish active in-memory session state before
+        // sending protected GET /context during bootstrap/restoration.
+        refresher.activateRestoredSession(
+          storedTokens,
+          expectedGeneration: startGeneration,
+        );
       }
 
       final userContext = await fetchContext();
@@ -92,24 +100,25 @@ class AuthController extends Notifier<AuthState> {
       );
     } on UnauthorizedException catch (error) {
       if (refresher.sessionGeneration != startGeneration) return;
+      refresher.invalidateSession();
       try {
         await storage.clearTokens();
       } on StorageException catch (cleanupError) {
-        if (refresher.sessionGeneration != startGeneration) return;
+        if (refresher.hasActiveSession) return;
         state = AuthState.error(
           cleanupError.message,
           failureKind: AuthFailureKind.storage,
         );
         return;
       } catch (_) {
-        if (refresher.sessionGeneration != startGeneration) return;
+        if (refresher.hasActiveSession) return;
         state = const AuthState.error(
           'Session was rejected (401), and clearing stored credentials failed.',
           failureKind: AuthFailureKind.storage,
         );
         return;
       }
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (refresher.hasActiveSession) return;
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.unauthorized,
@@ -277,13 +286,41 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
-  /// Invalidates the current session generation before clearing stored tokens
-  /// so concurrent refreshes or delayed writes cannot resurrect credentials,
-  /// and reconciles storage if a newer session starts before clearing completes.
+  /// Invalidates the current session generation in memory before clearing
+  /// stored tokens, ensuring the UI immediately leaves `authenticated` state
+  /// and surfacing any storage deletion failure distinctly.
   Future<void> logout() async {
     final refresher = ref.read(authTokenRefresherProvider);
     final logoutGeneration = refresher.invalidateSession();
-    await ref.read(secureStorageProvider).clearTokens();
+    state = const AuthState.loading();
+
+    try {
+      await ref.read(secureStorageProvider).clearTokens();
+    } on StorageException catch (error) {
+      if (refresher.sessionGeneration != logoutGeneration) {
+        await refresher.reconcileActiveSessionStorage();
+        if (refresher.hasActiveSession) {
+          return;
+        }
+      }
+      state = AuthState.error(
+        'Signed out locally, but failed to remove stored credentials: ${error.message}',
+        failureKind: AuthFailureKind.storage,
+      );
+      return;
+    } catch (_) {
+      if (refresher.sessionGeneration != logoutGeneration &&
+          refresher.hasActiveSession) {
+        await refresher.reconcileActiveSessionStorage();
+        return;
+      }
+      state = const AuthState.error(
+        'Signed out locally, but failed to remove stored credentials from secure storage.',
+        failureKind: AuthFailureKind.storage,
+      );
+      return;
+    }
+
     if (refresher.sessionGeneration != logoutGeneration) {
       await refresher.reconcileActiveSessionStorage();
       if (refresher.hasActiveSession) {
