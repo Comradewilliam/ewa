@@ -3,11 +3,11 @@
 **Project:** eWarrant Native Android Application (Flutter)  
 **Official Documentation URL:** `https://ewarrant.co.tz/api/v1/docs`  
 **OpenAPI Specification URL:** `https://ewarrant.co.tz/api/v1/openapi`  
-**Audit Date:** 2026-12-11  
+**Audit Date:** 2026-12-11 (updated 2026-12-12 with live Swagger UI browser inspection)  
 **Audit Scope:** Read-only documentation and specification inspection (no API requests executed; no `Try It Out` operations invoked).
 
 > [!NOTE]
-> **Inspection Method Note:** An attempt to open `https://ewarrant.co.tz/api/v1/docs` via the browser subagent reported that the `chrome_devtools` MCP server was unavailable in that environment. Consequently, the documentation HTML page and the linked OpenAPI YAML specification (`/api/v1/openapi`) were retrieved read-only via HTTPS `GET` without executing any API endpoints or submitting interactive requests.
+> **Inspection Method Note:** On 2026-12-11, the linked OpenAPI YAML specification (`https://ewarrant.co.tz/api/v1/openapi`) was saved outside the repository (`../ewa-reference/ewarrant-openapi.yaml`, 29,506 bytes). On 2026-12-12, the Antigravity Browser Subagent directly inspected the live Swagger UI page (`https://ewarrant.co.tz/api/v1/docs`) read-only via Chrome DevTools, confirming `Swagger UI 5.36.0` (`OAS 3.1`), `tryItOutEnabled: false`, `persistAuthorization: false`, the `bearerAuth (http, Bearer)` Authorize modal, `0` console errors, and all **19 tags / 31 operations** rendered without executing any API or health requests.
 
 ---
 
@@ -18,7 +18,7 @@
 | **API Title** | `eWarrant Mobile API` |
 | **API Version** | `1.0.0` |
 | **Specification Standard** | OpenAPI `3.1.0` |
-| **Interactive Explorer** | Swagger UI (`swagger-ui-dist@5`, `docExpansion: 'list'`, `filter: true`, `tryItOutEnabled: false`) |
+| **Interactive Explorer** | Swagger UI (`swagger-ui-dist@5`, runtime `5.36.0`, `docExpansion: 'list'`, `filter: true`, `persistAuthorization: false`, `tryItOutEnabled: false`) |
 | **Downloadable Spec Format** | YAML (`ewarrant-openapi.yaml` at `/api/v1/openapi`, 29,506 bytes) |
 | **Production Base URL** | `https://ewarrant.co.tz/api/v1` (`description: Production`) |
 | **Staging / Sandbox URL** | **Not documented** in the OpenAPI `servers` list |
