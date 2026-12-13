@@ -1,12 +1,14 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/config/core_providers.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/ew_loading_indicator.dart';
 import 'auth_controller.dart';
 
-/// Branded initial launch screen running local bootstrap checks before routing.
+/// Branded startup splash screen aligned with the Android native splash while
+/// session restoration runs cleanly in the background.
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
@@ -35,59 +37,73 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final config = ref.watch(appConfigProvider);
     final textTheme = Theme.of(context).textTheme;
+    final isDarkPlatform =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    final backgroundColor =
+        isDarkPlatform ? AppColors.primaryNavyDark : AppColors.primaryNavy;
 
-    return Scaffold(
-      backgroundColor: AppColors.primaryNavy,
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    color: AppColors.secondaryGold,
-                    borderRadius: BorderRadius.circular(18),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: backgroundColor,
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: backgroundColor,
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Image.asset(
+                    'assets/images/ewarrant_logo_mark.png',
+                    width: 88,
+                    height: 88,
+                    fit: BoxFit.contain,
+                    semanticLabel: 'eWarrant brand emblem',
                   ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    'eW',
-                    style: textTheme.headlineMedium?.copyWith(
-                      color: AppColors.primaryNavyDark,
-                      fontWeight: FontWeight.w800,
+                  const SizedBox(height: 18),
+                  Image.asset(
+                    'assets/images/ewarrant_wordmark_light.png',
+                    height: 52,
+                    fit: BoxFit.contain,
+                    semanticLabel: 'eWarrant',
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Electronic Warrants Management System',
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: Colors.white70,
                     ),
+                    textAlign: TextAlign.center,
                   ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'eWarrant',
-                  style: textTheme.displaySmall?.copyWith(
-                    color: AppColors.textOnPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Electronic Warrants Management System',
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: Colors.white70,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
-                const EwLoadingIndicator(centered: false),
-                const SizedBox(height: 12),
-                Text(
-                  '${config.environment.label} · Checking session...',
-                  style: textTheme.labelMedium?.copyWith(
+                  const SizedBox(height: 28),
+                  const EwLoadingIndicator(
+                    centered: false,
                     color: AppColors.secondaryGold,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 16),
+                  Text(
+                    'Getting your account ready...',
+                    style: textTheme.titleSmall?.copyWith(
+                      color: AppColors.secondaryGold,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Please wait while we prepare your workspace.',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: Colors.white70,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

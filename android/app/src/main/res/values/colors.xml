@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#F8D800</color>
+    <color name="ewarrant_splash_background_light">#1E3675</color>
+    <color name="ewarrant_splash_background_night">#102867</color>
+</resources>

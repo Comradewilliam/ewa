@@ -17,6 +17,7 @@ import 'package:ewarrant_mobile/core/theme/app_colors.dart';
 import 'package:ewarrant_mobile/core/theme/app_theme.dart';
 import 'package:ewarrant_mobile/core/theme/app_typography.dart';
 import 'package:ewarrant_mobile/features/authentication/domain/auth_models.dart';
+import 'package:ewarrant_mobile/features/authentication/presentation/splash_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -337,6 +338,53 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Sign in to your account'), findsOneWidget);
+    });
+
+    testWidgets('SplashScreen renders official branding assets and user-friendly copy without technical jargon',
+        (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appConfigProvider.overrideWithValue(
+              const AppConfig(
+                environment: AppEnvironment.production,
+                apiBaseUrl: 'https://ewarrant.co.tz/api/v1',
+                appVariant: 'ewarrant',
+                connectTimeout: Duration(seconds: 5),
+                receiveTimeout: Duration(seconds: 5),
+                sendTimeout: Duration(seconds: 5),
+                enableDebugLogging: false,
+              ),
+            ),
+            secureStorageProvider.overrideWithValue(_FakeStorage()),
+            connectivityMonitorProvider.overrideWithValue(
+              ConnectivityMonitor(adapter: _FakeConnectivityAdapter()),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const SplashScreen(),
+          ),
+        ),
+      );
+
+      expect(find.bySemanticsLabel('eWarrant brand emblem'), findsOneWidget);
+      expect(find.bySemanticsLabel('eWarrant'), findsOneWidget);
+      final indicator = tester.widget<CircularProgressIndicator>(
+        find.byType(CircularProgressIndicator),
+      );
+      expect(indicator.color, AppColors.secondaryGold);
+      expect(
+        find.text('Electronic Warrants Management System'),
+        findsOneWidget,
+      );
+      expect(find.text('Getting your account ready...'), findsOneWidget);
+      expect(
+        find.text('Please wait while we prepare your workspace.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Checking session'), findsNothing);
+      expect(find.textContaining('Production'), findsNothing);
     });
   });
 }

@@ -8,18 +8,20 @@ class EwLoadingIndicator extends StatelessWidget {
     super.key,
     this.message,
     this.centered = true,
+    this.color = AppColors.primaryNavy,
   });
 
   final String? message;
   final bool centered;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const CircularProgressIndicator(
-          color: AppColors.primaryNavy,
+        CircularProgressIndicator(
+          color: color,
           strokeWidth: 3,
         ),
         if (message != null) ...[
