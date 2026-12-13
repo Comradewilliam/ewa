@@ -764,11 +764,13 @@ void main() {
             phone: '255712345678',
             password: 'SuperSecretPassword99!',
           );
-      storage.tokens = TokenData(
+      final seededTokens = TokenData(
         accessToken: 'tok-secret-access-xyz',
         refreshToken: 'tok-secret-refresh-xyz',
         expiresAt: DateTime.utc(2026, 12, 13, 12),
       );
+      storage.tokens = seededTokens;
+      refresher.markActiveSessionForTest(seededTokens);
       await logoutExecutor.call('tok-secret-access-xyz').catchError((Object _) {});
       await refresher.refreshSerialized().catchError((Object _) => TokenData(
             accessToken: '',

@@ -230,6 +230,11 @@ void main() {
         );
       });
 
+      final refresher = AuthTokenRefresher(
+        storage: storage,
+        executor: (_) async => throw StateError('Unused'),
+      )..markActiveSessionForTest(storage.tokens!);
+
       final client = ApiClient(
         config: const AppConfig(
           environment: AppEnvironment.staging,
@@ -243,6 +248,7 @@ void main() {
         storage: storage,
         logger: AppLogger(enabled: false),
         idGenerator: IdempotencyKeyGenerator(),
+        tokenRefresher: refresher,
         dioOverride: dio,
       );
 
@@ -286,7 +292,7 @@ void main() {
             expiresAt: DateTime.utc(2026, 12, 11, 15),
           );
         },
-      );
+      )..markActiveSessionForTest(storage.tokens!);
 
       final results = await Future.wait<TokenData>([
         refresher.refreshSerialized(),

@@ -78,14 +78,18 @@ class AuthTokenRefresher {
     _sessionState = InMemorySessionState.active;
   }
 
+  bool get _isRefreshLifecyclePermitted =>
+      _sessionState == InMemorySessionState.active ||
+      _sessionState == InMemorySessionState.restoring;
+
   /// Transitions the session into [InMemorySessionState.restoring] so only the
   /// authorized bootstrap `GET /context` call may run while validating storage.
   void beginSessionRestoration(
-    TokenData? storedTokens, {
+    TokenData storedTokens, {
     required int expectedGeneration,
   }) {
     if (_sessionGeneration != expectedGeneration ||
-        _sessionState == InMemorySessionState.invalidated) {
+        _sessionState != InMemorySessionState.uninitialized) {
       throw const UnauthorizedException(
         message: 'Session was invalidated before restoration could begin.',
         code: 'session_invalidated',
@@ -101,16 +105,16 @@ class AuthTokenRefresher {
     TokenData? activeTokens, {
     required int expectedGeneration,
   }) {
+    final resolvedTokens = activeTokens ?? _currentSessionTokens;
     if (_sessionGeneration != expectedGeneration ||
-        _sessionState != InMemorySessionState.restoring) {
+        _sessionState != InMemorySessionState.restoring ||
+        resolvedTokens == null) {
       throw const UnauthorizedException(
         message: 'Session restoration state changed before activation.',
         code: 'session_invalidated',
       );
     }
-    if (activeTokens != null) {
-      _currentSessionTokens = activeTokens;
-    }
+    _currentSessionTokens = resolvedTokens;
     _sessionState = InMemorySessionState.active;
   }
 
@@ -123,13 +127,18 @@ class AuthTokenRefresher {
         _sessionState != InMemorySessionState.restoring) {
       return;
     }
+    _inFlightRefresh = null;
     _currentSessionTokens = null;
     _sessionState = InMemorySessionState.uninitialized;
   }
 
   /// Marks bootstrap completion with no stored credentials.
   void markNoStoredSession({required int expectedGeneration}) {
-    if (_sessionGeneration != expectedGeneration) return;
+    if (_sessionGeneration != expectedGeneration ||
+        _sessionState != InMemorySessionState.uninitialized) {
+      return;
+    }
+    _inFlightRefresh = null;
     _currentSessionTokens = null;
     _sessionState = InMemorySessionState.invalidated;
   }
@@ -198,13 +207,34 @@ class AuthTokenRefresher {
     return _sessionGeneration;
   }
 
-  /// Ensures at most one refresh operation runs for the active generation.
+  /// Ensures at most one refresh operation runs for the active or restoring
+  /// session generation and explicitly rejects uninitialized or invalidated states.
   Future<TokenData> refreshSerialized() {
     if (_sessionState == InMemorySessionState.invalidated) {
       return Future<TokenData>.error(
         const UnauthorizedException(
           message: 'Session has been invalidated; please sign in again.',
           code: 'session_invalidated',
+        ),
+      );
+    }
+
+    if (_sessionState == InMemorySessionState.uninitialized) {
+      return Future<TokenData>.error(
+        const UnauthorizedException(
+          message:
+              'Session is not initialized; login or authorized restoration is required before refreshing.',
+          code: 'session_not_ready',
+        ),
+      );
+    }
+
+    if (_currentSessionTokens == null) {
+      return Future<TokenData>.error(
+        const UnauthorizedException(
+          message:
+              'In-memory session context is missing; cannot execute token refresh.',
+          code: 'session_not_ready',
         ),
       );
     }
@@ -222,19 +252,30 @@ class AuthTokenRefresher {
     return completer.future;
   }
 
+  void _ensureLifecyclePermittedForRefresh(int generation) {
+    if (_sessionGeneration != generation ||
+        _sessionState == InMemorySessionState.invalidated) {
+      throw const UnauthorizedException(
+        message: 'Session was invalidated during token refresh.',
+        code: 'session_invalidated',
+      );
+    }
+    if (!_isRefreshLifecyclePermitted || _currentSessionTokens == null) {
+      throw const UnauthorizedException(
+        message: 'Session is no longer in a valid lifecycle state for refresh.',
+        code: 'session_not_ready',
+      );
+    }
+  }
+
   Future<void> _executeRefresh({
     required int generation,
     required Completer<TokenData> completer,
   }) async {
     try {
+      _ensureLifecyclePermittedForRefresh(generation);
       final stored = await storage.readTokens();
-      if (_sessionGeneration != generation ||
-          _sessionState == InMemorySessionState.invalidated) {
-        throw const UnauthorizedException(
-          message: 'Session was invalidated during token refresh.',
-          code: 'session_invalidated',
-        );
-      }
+      _ensureLifecyclePermittedForRefresh(generation);
 
       if (stored == null || stored.refreshToken.isEmpty) {
         throw const UnauthorizedException(
@@ -244,32 +285,33 @@ class AuthTokenRefresher {
       }
 
       final nextTokens = await executor(stored.refreshToken);
-      if (_sessionGeneration != generation ||
-          _sessionState == InMemorySessionState.invalidated) {
-        throw const UnauthorizedException(
-          message:
-              'Session was invalidated before rotated tokens could be saved.',
-          code: 'session_invalidated',
-        );
-      }
+      _ensureLifecyclePermittedForRefresh(generation);
 
       await storage.replaceTokensAtomically(nextTokens);
 
-      // Guard against logout or a newer session establishing while write ran.
-      if (_sessionGeneration != generation) {
+      // Guard against logout, recoverable step-back, or a newer session establishing while write ran.
+      if (_sessionGeneration != generation ||
+          _sessionState == InMemorySessionState.invalidated ||
+          !_isRefreshLifecyclePermitted ||
+          _currentSessionTokens == null) {
         await reconcileActiveSessionStorage();
+        if (_sessionGeneration != generation ||
+            _sessionState == InMemorySessionState.invalidated) {
+          throw const UnauthorizedException(
+            message: 'Session was invalidated while saving rotated tokens.',
+            code: 'session_invalidated',
+          );
+        }
         throw const UnauthorizedException(
-          message: 'Session was invalidated while saving rotated tokens.',
-          code: 'session_invalidated',
+          message: 'Session is no longer ready after saving rotated tokens.',
+          code: 'session_not_ready',
         );
       }
 
       _currentSessionTokens = nextTokens;
-      // Only keep active if already active; cold-start `restoring` must remain
-      // `restoring` until GET /context and role validation complete (S07).
-      if (_sessionState != InMemorySessionState.restoring) {
-        _sessionState = InMemorySessionState.active;
-      }
+      // S07 & S10: Never promote a non-active session to `active` here.
+      // `active` stays `active`; cold-start `restoring` stays `restoring`
+      // until GET /context and role validation succeed.
       if (!completer.isCompleted) {
         completer.complete(nextTokens);
       }
@@ -279,10 +321,8 @@ class AuthTokenRefresher {
 
       if (_sessionGeneration == generation &&
           reportedError is UnauthorizedException &&
-          reportedError.code != 'session_invalidated') {
-        // S-06: Mark the session invalidated in memory IMMEDIATELY before
-        // attempting storage deletion, so even if clearTokens() throws, stale
-        // stored tokens cannot be reused by ApiClient or refreshSerialized().
+          reportedError.code != 'session_invalidated' &&
+          reportedError.code != 'session_not_ready') {
         // S-06: Mark the session invalidated in memory IMMEDIATELY before
         // attempting storage deletion, so even if clearTokens() throws, stale
         // stored tokens cannot be reused by ApiClient or refreshSerialized().

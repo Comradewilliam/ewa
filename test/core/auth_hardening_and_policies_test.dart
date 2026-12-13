@@ -975,6 +975,10 @@ void main() {
         storage: storage,
         logger: AppLogger(enabled: false),
         idGenerator: IdempotencyKeyGenerator(),
+        tokenRefresher: AuthTokenRefresher(
+          storage: storage,
+          executor: (_) async => throw StateError('Unused'),
+        )..markActiveSessionForTest(storage.tokens!),
         dioOverride: _buildStubDio(config, (options, _) async {
           capturedHeadersByRoute['${options.method} ${options.path}'] =
               Map<String, dynamic>.from(options.headers);
@@ -1044,6 +1048,10 @@ void main() {
         storage: storage,
         logger: AppLogger(enabled: false),
         idGenerator: IdempotencyKeyGenerator(),
+        tokenRefresher: AuthTokenRefresher(
+          storage: storage,
+          executor: (_) async => throw StateError('Unused'),
+        )..markActiveSessionForTest(storage.tokens!),
         dioOverride: _buildStubDio(config, (options, _) async {
           capturedHeadersByRoute['${options.method} ${options.path}'] =
               Map<String, dynamic>.from(options.headers);
@@ -1096,6 +1104,10 @@ void main() {
         storage: storage,
         logger: AppLogger(enabled: false),
         idGenerator: IdempotencyKeyGenerator(),
+        tokenRefresher: AuthTokenRefresher(
+          storage: storage,
+          executor: (_) async => throw StateError('Unused'),
+        )..markActiveSessionForTest(storage.tokens!),
         dioOverride: _buildStubDio(config, (options, _) async {
           httpCalls++;
           capturedHeadersByRoute['${options.method} ${options.path}'] =
@@ -1212,6 +1224,10 @@ void main() {
         storage: storage,
         logger: AppLogger(enabled: false),
         idGenerator: IdempotencyKeyGenerator(),
+        tokenRefresher: AuthTokenRefresher(
+          storage: storage,
+          executor: (_) async => throw StateError('Unused'),
+        )..markActiveSessionForTest(storage.tokens!),
         dioOverride: _buildStubDio(config, (options, cancelFuture) async {
           if (cancelFuture != null && options.path == '/slow') {
             await cancelFuture;
@@ -1309,6 +1325,10 @@ void main() {
         storage: storage,
         logger: AppLogger(enabled: false),
         idGenerator: IdempotencyKeyGenerator(),
+        tokenRefresher: AuthTokenRefresher(
+          storage: storage,
+          executor: (_) async => throw StateError('Unused'),
+        ),
       );
       await expectLater(
         () => unconfiguredClient.request<void>('/health', method: 'GET', parser: (_) {}),
@@ -1323,12 +1343,13 @@ void main() {
       () async {
         final persistEntered = Completer<void>();
         final releasePersist = Completer<void>();
+        final initialTokens = TokenData(
+          accessToken: 'acc-old',
+          refreshToken: 'ref-old',
+          expiresAt: DateTime.utc(2026, 12, 12, 12),
+        );
         final storage = _DelayedWriteStorage(
-          initialTokens: TokenData(
-            accessToken: 'acc-old',
-            refreshToken: 'ref-old',
-            expiresAt: DateTime.utc(2026, 12, 12, 12),
-          ),
+          initialTokens: initialTokens,
           onReplace: (tokens) async {
             if (tokens.accessToken == 'acc-stale-rotated') {
               if (!persistEntered.isCompleted) {
@@ -1346,7 +1367,7 @@ void main() {
             refreshToken: 'ref-stale-rotated',
             expiresAt: DateTime.utc(2026, 12, 12, 15),
           ),
-        );
+        )..markActiveSessionForTest(initialTokens);
 
         final config = _testConfig();
         final client = ApiClient(
@@ -1407,12 +1428,13 @@ void main() {
       () async {
         final persistEntered = Completer<void>();
         final releaseOldPersist = Completer<void>();
+        final initialTokens = TokenData(
+          accessToken: 'acc-user-a',
+          refreshToken: 'ref-user-a',
+          expiresAt: DateTime.utc(2026, 12, 12, 12),
+        );
         final storage = _DelayedWriteStorage(
-          initialTokens: TokenData(
-            accessToken: 'acc-user-a',
-            refreshToken: 'ref-user-a',
-            expiresAt: DateTime.utc(2026, 12, 12, 12),
-          ),
+          initialTokens: initialTokens,
           onReplace: (tokens) async {
             if (tokens.accessToken == 'acc-user-a-rotated') {
               if (!persistEntered.isCompleted) {
@@ -1430,7 +1452,7 @@ void main() {
             refreshToken: 'ref-user-a-rotated',
             expiresAt: DateTime.utc(2026, 12, 12, 15),
           ),
-        );
+        )..markActiveSessionForTest(initialTokens);
 
         final config = _testConfig();
         final container = ProviderContainer(

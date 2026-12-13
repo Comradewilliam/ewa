@@ -19,8 +19,10 @@ import 'idempotency_key_generator.dart';
 ///   and refresh-retry eligibility.
 /// - Explicitly disables automatic HTTP redirects (`followRedirects: false`,
 ///   `maxRedirects: 0`) and rejects unexpected 3xx responses by default.
+/// - Enforces a mandatory shared [AuthTokenRefresher] session readiness gate
+///   before reading secure storage or executing any protected request (`S09`).
 /// - Refuses stale stored tokens if the shared [AuthTokenRefresher] marks
-///   the current in-memory session invalidated (`S-06`).
+///   the current in-memory session invalidated (`S-06`, `S07`, `S09`).
 /// - Rejects documented idempotent mutations when a valid UUID
 ///   `Idempotency-Key` is missing.
 /// - Keeps the underlying [Dio] transport private to prevent policy bypasses.
@@ -30,8 +32,8 @@ class ApiClient {
     required this.storage,
     required this.logger,
     required this.idGenerator,
+    required this.tokenRefresher,
     this.connectivityMonitor,
-    this.tokenRefresher,
     Dio? dioOverride,
   })  : _config = config,
         _dio = dioOverride ??
@@ -56,8 +58,8 @@ class ApiClient {
   final SecureStorageService storage;
   final AppLogger logger;
   final IdempotencyKeyGenerator idGenerator;
+  final AuthTokenRefresher tokenRefresher;
   final ConnectivityMonitor? connectivityMonitor;
-  final AuthTokenRefresher? tokenRefresher;
   final Dio _dio;
 
   static const int maxManualRedirects = 2;
@@ -68,6 +70,45 @@ class ApiClient {
 
   static bool _isRedirectStatus(int? statusCode) =>
       statusCode != null && statusCode >= 300 && statusCode < 400;
+
+  static bool _isPermittedSessionState(
+    AuthTokenRefresher refresher,
+    EndpointPolicy policy,
+  ) {
+    return refresher.sessionState == InMemorySessionState.active ||
+        (refresher.sessionState == InMemorySessionState.restoring &&
+            policy.normalizedMethod == 'GET' &&
+            policy.normalizedPath == '/context');
+  }
+
+  static UnauthorizedException _buildSessionRejection(
+    InMemorySessionState state, {
+    bool afterAsyncRead = false,
+  }) {
+    final (code, message) = switch (state) {
+      InMemorySessionState.invalidated => (
+        'session_invalidated',
+        afterAsyncRead
+            ? 'Session was cleared before request could execute.'
+            : 'Session has been invalidated; stale stored credentials cannot be reused.',
+      ),
+      InMemorySessionState.restoring => (
+        'session_restoring',
+        'Only bootstrap GET /context is permitted while restoring the session.',
+      ),
+      InMemorySessionState.uninitialized => (
+        'session_not_ready',
+        afterAsyncRead
+            ? 'Session is no longer initialized before request could execute.'
+            : 'Session is not initialized; protected requests require login or restoration first.',
+      ),
+      InMemorySessionState.active => (
+        'session_invalidated',
+        'Session generation changed before request could execute.',
+      ),
+    };
+    return UnauthorizedException(message: message, code: code);
+  }
 
   static void _removeHeaderCaseInsensitive(
     Map<String, dynamic> headers,
@@ -233,68 +274,38 @@ class ApiClient {
             options.headers['X-App-Variant'] = _config.appVariant;
           }
 
-          // H-04, S-06 & S-07: Authorization must be omitted from public endpoints
-          // and protected calls are fail-closed unless session is `active`
-          // (or `restoring` for the authorized bootstrap `GET /context` call).
+          // H-04, S-06, S-07 & S09: Authorization must be omitted from public
+          // endpoints and protected calls fail closed unless the mandatory
+          // shared session is `active` (or `restoring` for bootstrap `GET /context`).
           _removeHeaderCaseInsensitive(options.headers, 'Authorization');
           if (policy.requiresAuth) {
-            final refresher = tokenRefresher;
-            if (refresher != null) {
-              final isAuthorizedBootstrap =
-                  refresher.sessionState == InMemorySessionState.restoring &&
-                      policy.normalizedMethod == 'GET' &&
-                      policy.normalizedPath == '/context';
-              final isPermitted =
-                  refresher.sessionState == InMemorySessionState.active ||
-                      isAuthorizedBootstrap;
-
-              if (!isPermitted) {
-                final (code, message) = switch (refresher.sessionState) {
-                  InMemorySessionState.invalidated => (
-                    'session_invalidated',
-                    'Session has been invalidated; stale stored credentials cannot be reused.',
-                  ),
-                  InMemorySessionState.restoring => (
-                    'session_restoring',
-                    'Only bootstrap GET /context is permitted while restoring the session.',
-                  ),
-                  InMemorySessionState.uninitialized => (
-                    'session_not_ready',
-                    'Session is not initialized; protected requests require login or restoration first.',
-                  ),
-                  InMemorySessionState.active => ('unauthorized', ''),
-                };
-                handler.reject(
-                  DioException(
-                    requestOptions: options,
-                    type: DioExceptionType.unknown,
-                    error: UnauthorizedException(
-                      message: message,
-                      code: code,
-                    ),
-                  ),
-                );
-                return;
-              }
+            if (!_isPermittedSessionState(tokenRefresher, policy)) {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.unknown,
+                  error: _buildSessionRejection(tokenRefresher.sessionState),
+                ),
+              );
+              return;
             }
 
+            final generationAtReadStart = tokenRefresher.sessionGeneration;
             try {
               final tokens = await storage.readTokens();
-              final stillPermitted = refresher == null ||
-                  refresher.sessionState == InMemorySessionState.active ||
-                  (refresher.sessionState == InMemorySessionState.restoring &&
-                      policy.normalizedMethod == 'GET' &&
-                      policy.normalizedPath == '/context');
-              if (!stillPermitted ||
+              final sessionChangedOrBlocked =
+                  tokenRefresher.sessionGeneration != generationAtReadStart ||
+                      !_isPermittedSessionState(tokenRefresher, policy);
+              if (sessionChangedOrBlocked ||
                   (options.extra['_retriedAfterRefresh'] == true &&
                       (tokens == null || tokens.accessToken.isEmpty))) {
                 handler.reject(
                   DioException(
                     requestOptions: options,
                     type: DioExceptionType.unknown,
-                    error: const UnauthorizedException(
-                      message: 'Session was cleared before request could execute.',
-                      code: 'session_invalidated',
+                    error: _buildSessionRejection(
+                      tokenRefresher.sessionState,
+                      afterAsyncRead: true,
                     ),
                   ),
                 );
@@ -447,12 +458,8 @@ class ApiClient {
               error.requestOptions.extra['allowRetryAfterAuthRefresh'] == false;
           final alreadyRetried =
               error.requestOptions.extra['_retriedAfterRefresh'] == true;
-          final refresher = tokenRefresher;
-          final isAuthorizedRetryState = refresher != null &&
-              (refresher.sessionState == InMemorySessionState.active ||
-                  (refresher.sessionState == InMemorySessionState.restoring &&
-                      policy.normalizedMethod == 'GET' &&
-                      policy.normalizedPath == '/context'));
+          final isAuthorizedRetryState =
+              _isPermittedSessionState(tokenRefresher, policy);
           final isEligibleForRefreshRetry = error.response?.statusCode == 401 &&
               policy.requiresAuth &&
               policy.retryAfterAuthRefresh &&
@@ -461,11 +468,11 @@ class ApiClient {
               isAuthorizedRetryState;
 
           if (isEligibleForRefreshRetry) {
-            final generationAtStart = refresher.sessionGeneration;
+            final generationAtStart = tokenRefresher.sessionGeneration;
 
             final TokenData nextTokens;
             try {
-              nextTokens = await refresher.refreshSerialized();
+              nextTokens = await tokenRefresher.refreshSerialized();
             } catch (refreshError) {
               final mapped = _mapError(refreshError);
               logger.warning(
@@ -486,16 +493,17 @@ class ApiClient {
               return;
             }
 
-            // H-03 & S-06: Never retry if session was invalidated while refreshing.
-            if (refresher.sessionGeneration != generationAtStart ||
-                refresher.isSessionInvalidated) {
+            // H-03, S-06 & S09: Never retry if session generation changed or
+            // readiness is no longer permitted for this policy while refreshing.
+            if (tokenRefresher.sessionGeneration != generationAtStart ||
+                !_isPermittedSessionState(tokenRefresher, policy)) {
               handler.reject(
                 DioException(
                   requestOptions: error.requestOptions,
                   type: DioExceptionType.unknown,
-                  error: const UnauthorizedException(
-                    message: 'Session was invalidated during token refresh.',
-                    code: 'session_invalidated',
+                  error: _buildSessionRejection(
+                    tokenRefresher.sessionState,
+                    afterAsyncRead: true,
                   ),
                 ),
               );

@@ -146,6 +146,10 @@ void main() {
           storage: storage,
           logger: AppLogger(enabled: false),
           idGenerator: IdempotencyKeyGenerator(),
+          tokenRefresher: AuthTokenRefresher(
+            storage: storage,
+            executor: (_) async => throw StateError('Unused'),
+          ),
           dioOverride: _buildStubDio(config, (_) async {
             httpCalls++;
             return _jsonResponse(200, <String, dynamic>{'success': true});
@@ -196,6 +200,10 @@ void main() {
           storage: storage,
           logger: AppLogger(enabled: false),
           idGenerator: IdempotencyKeyGenerator(),
+          tokenRefresher: AuthTokenRefresher(
+            storage: storage,
+            executor: (_) async => throw StateError('Unused'),
+          ),
           dioOverride: _buildStubDio(badConfig, (_) async {
             httpCalls++;
             return _jsonResponse(200, <String, dynamic>{});
@@ -229,6 +237,10 @@ void main() {
           storage: storage,
           logger: AppLogger(enabled: false),
           idGenerator: IdempotencyKeyGenerator(),
+          tokenRefresher: AuthTokenRefresher(
+            storage: storage,
+            executor: (_) async => throw StateError('Unused'),
+          )..markActiveSessionForTest(storage.tokens!),
           dioOverride: _buildStubDio(config, (options) async {
             observedUris.add(options.uri);
             expect(options.headers['Authorization'], 'Bearer acc-ok');
@@ -276,7 +288,7 @@ void main() {
             code: 'refresh_revoked',
             message: 'Refresh revoked',
           ),
-        );
+        )..markActiveSessionForTest(storage.tokens!);
 
         await expectLater(
           refresher.refreshSerialized(),
@@ -310,7 +322,7 @@ void main() {
             code: 'refresh_revoked',
             message: 'Refresh revoked',
           ),
-        );
+        )..markActiveSessionForTest(storage.tokens!);
 
         await expectLater(
           refresher.refreshSerialized().timeout(const Duration(seconds: 2)),
@@ -345,7 +357,7 @@ void main() {
             await Future<void>.delayed(const Duration(milliseconds: 20));
             throw const UnauthorizedException(code: 'refresh_expired');
           },
-        );
+        )..markActiveSessionForTest(okStorage.tokens!);
 
         final resultsA = await Future.wait(
           List.generate(
@@ -379,7 +391,7 @@ void main() {
             await Future<void>.delayed(const Duration(milliseconds: 20));
             throw const UnauthorizedException(code: 'refresh_revoked');
           },
-        );
+        )..markActiveSessionForTest(badStorage.tokens!);
 
         final resultsB = await Future.wait(
           List.generate(
@@ -423,7 +435,7 @@ void main() {
             }
             return releaseOldRefresh.future;
           },
-        );
+        )..markActiveSessionForTest(storage.tokens!);
 
         final oldRefreshFuture = refresher.refreshSerialized();
         await refreshInFlight.future;

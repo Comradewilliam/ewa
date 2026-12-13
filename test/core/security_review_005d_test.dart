@@ -158,6 +158,10 @@ void main() {
             storage: storage,
             logger: AppLogger(enabled: false),
             idGenerator: IdempotencyKeyGenerator(),
+            tokenRefresher: AuthTokenRefresher(
+              storage: storage,
+              executor: (_) async => throw StateError('Unused'),
+            )..markActiveSessionForTest(storage.tokens!),
             dioOverride: _buildStubDio(config, (options) async {
               capturedInitialOptions = options;
               seenRequestUrls.add(options.uri);
@@ -204,6 +208,10 @@ void main() {
           storage: storage,
           logger: AppLogger(enabled: false),
           idGenerator: IdempotencyKeyGenerator(),
+          tokenRefresher: AuthTokenRefresher(
+            storage: storage,
+            executor: (_) async => throw StateError('Unused'),
+          )..markActiveSessionForTest(storage.tokens!),
           dioOverride: _buildStubDio(config, (options) async {
             hits++;
             seenPaths.add(options.uri.path);
@@ -350,6 +358,10 @@ void main() {
           storage: storage,
           logger: AppLogger(enabled: false),
           idGenerator: IdempotencyKeyGenerator(),
+          tokenRefresher: AuthTokenRefresher(
+            storage: storage,
+            executor: (_) async => throw StateError('Unused'),
+          )..markActiveSessionForTest(storage.tokens!),
         );
 
         await expectLater(
