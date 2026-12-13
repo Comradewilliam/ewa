@@ -214,7 +214,7 @@ void main() {
         final refresher = AuthTokenRefresher(
           storage: storage,
           executor: refreshExecutor.call,
-        );
+        )..markActiveSessionForTest(storage.tokens!);
 
         final client = ApiClient(
           config: config,
@@ -281,7 +281,7 @@ void main() {
               expiresAt: DateTime.utc(2026, 12, 12, 14),
             );
           },
-        );
+        )..markActiveSessionForTest(storage.tokens!);
 
         var warrantGetCalls = 0;
         var warrantPostCalls = 0;
@@ -392,7 +392,7 @@ void main() {
           tokenRefresher: AuthTokenRefresher(
             storage: storage,
             executor: refreshExecutor.call,
-          ),
+          )..markActiveSessionForTest(storage.tokens!),
           dioOverride: _buildStubDio(config, (_, _) async {
             protectedCalls++;
             return _jsonResponse(
@@ -444,7 +444,7 @@ void main() {
           tokenRefresher: AuthTokenRefresher(
             storage: storage,
             executor: refreshExecutor.call,
-          ),
+          )..markActiveSessionForTest(storage.tokens!),
           dioOverride: _buildStubDio(config, (_, _) async {
             protectedCalls++;
             return _jsonResponse(
@@ -502,7 +502,7 @@ void main() {
           tokenRefresher: AuthTokenRefresher(
             storage: storage,
             executor: refreshExecutor.call,
-          ),
+          )..markActiveSessionForTest(storage.tokens!),
           dioOverride: _buildStubDio(config, (_, _) async {
             protectedCalls++;
             return _jsonResponse(
@@ -550,7 +550,7 @@ void main() {
             }
             return releaseRefresh.future;
           },
-        );
+        )..markActiveSessionForTest(storage.tokens!);
 
         var protectedCalls = 0;
         final client = ApiClient(

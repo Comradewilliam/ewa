@@ -9,9 +9,11 @@ import '../../../core/security/secure_storage_service.dart';
 import '../domain/auth_models.dart';
 import '../domain/auth_state.dart';
 
-/// Controls production authentication, stored-session restoration, role-aware
-/// context updates, and synchronized local + remote logout.
+/// Controls production authentication, fail-closed stored-session restoration,
+/// role-aware context updates, and synchronized local + remote logout.
 class AuthController extends Notifier<AuthState> {
+  int _controllerOperationEpoch = 0;
+
   @override
   AuthState build() => const AuthState.initial();
 
@@ -50,20 +52,25 @@ class AuthController extends Notifier<AuthState> {
     final refresher = ref.read(authTokenRefresherProvider);
     final fetchContext = ref.read(authContextFetcherProvider);
     final now = ref.read(clockProvider)();
+    final opEpoch = ++_controllerOperationEpoch;
     final startGeneration = refresher.sessionGeneration;
+
+    bool isSuperseded() =>
+        _controllerOperationEpoch != opEpoch ||
+        refresher.sessionGeneration != startGeneration;
 
     final TokenData? storedTokens;
     try {
       storedTokens = await storage.readTokens();
     } on StorageException catch (error) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.storage,
       );
       return;
     } catch (_) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
       state = const AuthState.error(
         'Failed to access secure local credential storage.',
         failureKind: AuthFailureKind.storage,
@@ -71,7 +78,7 @@ class AuthController extends Notifier<AuthState> {
       return;
     }
 
-    if (refresher.sessionGeneration != startGeneration) return;
+    if (isSuperseded()) return;
 
     if (storedTokens == null) {
       refresher.markNoStoredSession(expectedGeneration: startGeneration);
@@ -80,20 +87,21 @@ class AuthController extends Notifier<AuthState> {
     }
 
     try {
+      // S07: Enter `restoring` explicitly so only bootstrap GET /context may run.
+      refresher.beginSessionRestoration(
+        storedTokens,
+        expectedGeneration: startGeneration,
+      );
+
+      TokenData? activeTokens = storedTokens;
       if (storedTokens.isExpiredAt(now)) {
-        await refresher.refreshSerialized();
-        if (refresher.sessionGeneration != startGeneration) return;
-      } else {
-        // Explicitly establish active in-memory session state before
-        // sending protected GET /context during bootstrap/restoration.
-        refresher.activateRestoredSession(
-          storedTokens,
-          expectedGeneration: startGeneration,
-        );
+        // Stays in `restoring` until GET /context and role validation complete.
+        activeTokens = await refresher.refreshSerialized();
+        if (isSuperseded()) return;
       }
 
       final userContext = await fetchContext();
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
 
       final resolvedRole = _resolveRole(userContext);
       if (resolvedRole == null) {
@@ -105,82 +113,118 @@ class AuthController extends Notifier<AuthState> {
         return;
       }
 
+      if (isSuperseded()) return;
+      refresher.completeSessionRestoration(
+        activeTokens,
+        expectedGeneration: startGeneration,
+      );
+
       state = AuthState.authenticated(
         role: resolvedRole,
         context: userContext,
         isMockSession: false,
       );
     } on UnauthorizedException catch (error) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
       refresher.invalidateSession();
       try {
         await storage.clearTokens();
       } on StorageException catch (cleanupError) {
-        if (refresher.hasActiveSession) return;
+        if (_controllerOperationEpoch != opEpoch || refresher.hasActiveSession) {
+          return;
+        }
         state = AuthState.error(
           cleanupError.message,
           failureKind: AuthFailureKind.storage,
         );
         return;
       } catch (_) {
-        if (refresher.hasActiveSession) return;
+        if (_controllerOperationEpoch != opEpoch || refresher.hasActiveSession) {
+          return;
+        }
         state = const AuthState.error(
           'Session was rejected (401), and clearing stored credentials failed.',
           failureKind: AuthFailureKind.storage,
         );
         return;
       }
-      if (refresher.hasActiveSession) return;
+      if (_controllerOperationEpoch != opEpoch || refresher.hasActiveSession) {
+        return;
+      }
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.unauthorized,
       );
     } on ForbiddenException catch (error) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
+      refresher.failSessionRestorationRecoverably(
+        expectedGeneration: startGeneration,
+      );
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.forbidden,
       );
     } on StorageException catch (error) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
+      refresher.failSessionRestorationRecoverably(
+        expectedGeneration: startGeneration,
+      );
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.storage,
       );
     } on ConfigurationException catch (error) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
+      refresher.failSessionRestorationRecoverably(
+        expectedGeneration: startGeneration,
+      );
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.configuration,
       );
     } on FormatException catch (_) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
+      refresher.failSessionRestorationRecoverably(
+        expectedGeneration: startGeneration,
+      );
       state = const AuthState.error(
         'Received a malformed session context payload from the server.',
         failureKind: AuthFailureKind.configuration,
       );
     } on TypeError catch (_) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
+      refresher.failSessionRestorationRecoverably(
+        expectedGeneration: startGeneration,
+      );
       state = const AuthState.error(
         'Received an incompatible session context schema from the server.',
         failureKind: AuthFailureKind.configuration,
       );
     } on NetworkTimeoutException catch (error) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
+      refresher.failSessionRestorationRecoverably(
+        expectedGeneration: startGeneration,
+      );
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.networkRecoverable,
         canRetryRestore: true,
       );
     } on BackendUnreachableException catch (error) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
+      refresher.failSessionRestorationRecoverably(
+        expectedGeneration: startGeneration,
+      );
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.networkRecoverable,
         canRetryRestore: true,
       );
     } on ServerException catch (error) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
+      refresher.failSessionRestorationRecoverably(
+        expectedGeneration: startGeneration,
+      );
       if (error.code == 'invalid_response') {
         state = AuthState.error(
           error.message,
@@ -194,14 +238,20 @@ class AuthController extends Notifier<AuthState> {
         canRetryRestore: true,
       );
     } on RateLimitedException catch (error) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
+      refresher.failSessionRestorationRecoverably(
+        expectedGeneration: startGeneration,
+      );
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.networkRecoverable,
         canRetryRestore: true,
       );
     } catch (_) {
-      if (refresher.sessionGeneration != startGeneration) return;
+      if (isSuperseded()) return;
+      refresher.failSessionRestorationRecoverably(
+        expectedGeneration: startGeneration,
+      );
       state = const AuthState.error(
         'An unexpected application error occurred while restoring the session.',
         failureKind: AuthFailureKind.unexpected,
@@ -226,6 +276,7 @@ class AuthController extends Notifier<AuthState> {
       return;
     }
 
+    final opEpoch = ++_controllerOperationEpoch;
     state = const AuthState.loading();
 
     final storage = ref.read(secureStorageProvider);
@@ -261,6 +312,8 @@ class AuthController extends Notifier<AuthState> {
 
     try {
       final authData = await repository.login(request);
+      if (_controllerOperationEpoch != opEpoch) return;
+
       final role = _resolveRole(authData.context);
       if (role == null) {
         refresher.invalidateSession();
@@ -272,7 +325,7 @@ class AuthController extends Notifier<AuthState> {
       }
 
       await refresher.establishSessionTokens(authData.tokens);
-      if (!refresher.hasActiveSession) {
+      if (_controllerOperationEpoch != opEpoch || !refresher.hasActiveSession) {
         return;
       }
 
@@ -282,21 +335,25 @@ class AuthController extends Notifier<AuthState> {
         isMockSession: false,
       );
     } on ValidationException catch (error) {
+      if (_controllerOperationEpoch != opEpoch) return;
       state = AuthState.error(
         _formatValidationMessage(error),
         failureKind: AuthFailureKind.validation,
       );
     } on UnauthorizedException catch (error) {
+      if (_controllerOperationEpoch != opEpoch) return;
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.unauthorized,
       );
     } on ForbiddenException catch (error) {
+      if (_controllerOperationEpoch != opEpoch) return;
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.forbidden,
       );
     } on RateLimitedException catch (error) {
+      if (_controllerOperationEpoch != opEpoch) return;
       final waitNote = error.retryAfterSeconds != null
           ? ' Please wait ${error.retryAfterSeconds} seconds before retrying.'
           : '';
@@ -305,37 +362,44 @@ class AuthController extends Notifier<AuthState> {
         failureKind: AuthFailureKind.networkRecoverable,
       );
     } on StorageException catch (error) {
+      if (_controllerOperationEpoch != opEpoch) return;
       refresher.invalidateSession();
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.storage,
       );
     } on ConfigurationException catch (error) {
+      if (_controllerOperationEpoch != opEpoch) return;
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.configuration,
       );
     } on FormatException catch (_) {
+      if (_controllerOperationEpoch != opEpoch) return;
       state = const AuthState.error(
         'Received a malformed authentication response from the server.',
         failureKind: AuthFailureKind.configuration,
       );
     } on TypeError catch (_) {
+      if (_controllerOperationEpoch != opEpoch) return;
       state = const AuthState.error(
         'Received an incompatible authentication schema from the server.',
         failureKind: AuthFailureKind.configuration,
       );
     } on NetworkTimeoutException catch (error) {
+      if (_controllerOperationEpoch != opEpoch) return;
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.networkRecoverable,
       );
     } on BackendUnreachableException catch (error) {
+      if (_controllerOperationEpoch != opEpoch) return;
       state = AuthState.error(
         error.message,
         failureKind: AuthFailureKind.networkRecoverable,
       );
     } on ServerException catch (error) {
+      if (_controllerOperationEpoch != opEpoch) return;
       state = AuthState.error(
         error.message,
         failureKind: error.code == 'invalid_response'
@@ -343,6 +407,7 @@ class AuthController extends Notifier<AuthState> {
             : AuthFailureKind.networkRecoverable,
       );
     } catch (_) {
+      if (_controllerOperationEpoch != opEpoch) return;
       state = const AuthState.error(
         'An unexpected application error occurred while signing in.',
         failureKind: AuthFailureKind.unexpected,
@@ -358,13 +423,15 @@ class AuthController extends Notifier<AuthState> {
 
     final refresher = ref.read(authTokenRefresherProvider);
     final repository = ref.read(authRepositoryProvider);
+    final opEpoch = _controllerOperationEpoch;
     final startGeneration = refresher.sessionGeneration;
 
     try {
       final updated = useMeEndpoint
           ? await repository.fetchMe()
           : await repository.fetchContext();
-      if (refresher.sessionGeneration != startGeneration ||
+      if (_controllerOperationEpoch != opEpoch ||
+          refresher.sessionGeneration != startGeneration ||
           !refresher.hasActiveSession) {
         return null;
       }
@@ -386,7 +453,10 @@ class AuthController extends Notifier<AuthState> {
       );
       return updated;
     } on UnauthorizedException catch (error) {
-      if (refresher.sessionGeneration != startGeneration) return null;
+      if (_controllerOperationEpoch != opEpoch ||
+          refresher.sessionGeneration != startGeneration) {
+        return null;
+      }
       refresher.invalidateSession();
       try {
         await ref.read(secureStorageProvider).clearTokens();
@@ -419,16 +489,17 @@ class AuthController extends Notifier<AuthState> {
     return details.join(' ');
   }
 
-  /// Conservative backend role resolver from documented `Context` payloads.
+  /// Strict fail-closed role resolver reading `Context.user['role']`.
   ///
-  /// Returns `null` when missing or unrecognized so restricted callers cannot
-  /// obtain Owner/Cashier permissions by assumption.
+  /// Only confirmed Owner/Cashier values (`business_owner`, `owner`, `cashier`)
+  /// are accepted; unconfirmed aliases such as `employee` and any unknown
+  /// or missing values return `null` without granting access.
   static FoundationUserRole? _resolveRole(UserContext context) {
-    final rawRole = context.user['role'] ?? context.extra['role'];
+    final rawRole = context.user['role'];
     if (rawRole is! String) return null;
     return switch (rawRole.trim().toLowerCase()) {
       'business_owner' || 'owner' => FoundationUserRole.businessOwner,
-      'cashier' || 'employee' => FoundationUserRole.cashier,
+      'cashier' => FoundationUserRole.cashier,
       _ => null,
     };
   }
@@ -436,39 +507,37 @@ class AuthController extends Notifier<AuthState> {
   /// Test helper seeding an in-memory authenticated shell without network IO.
   @visibleForTesting
   void enterMockShell(FoundationUserRole role) {
-    final mockContext = switch (role) {
-      FoundationUserRole.businessOwner => const UserContext(
-          user: <String, dynamic>{
-            'name': 'Demo Owner (Mock)',
-            'role_preview': 'business_owner',
-          },
-          business: <String, dynamic>{
-            'name': 'Demo Electronics Ltd (Mock)',
-          },
-          stores: <StoreSummary>[
-            StoreSummary(id: 1, name: 'Main Branch (Mock)'),
-            StoreSummary(id: 2, name: 'City Center Branch (Mock)'),
-          ],
-          activeStoreId: null,
-        ),
-      FoundationUserRole.cashier => const UserContext(
-          user: <String, dynamic>{
-            'name': 'Demo Cashier (Mock)',
-            'role_preview': 'cashier',
-          },
-          business: <String, dynamic>{
-            'name': 'Demo Electronics Ltd (Mock)',
-          },
-          stores: <StoreSummary>[
-            StoreSummary(id: 1, name: 'Main Branch (Mock)'),
-          ],
-          activeStoreId: 1,
-        ),
-    };
-
     state = AuthState.authenticated(
       role: role,
-      context: mockContext,
+      context: switch (role) {
+        FoundationUserRole.businessOwner => const UserContext(
+            user: <String, dynamic>{
+              'name': 'Demo Owner (Mock)',
+              'role_preview': 'business_owner',
+            },
+            business: <String, dynamic>{
+              'name': 'Demo Electronics Ltd (Mock)',
+            },
+            stores: <StoreSummary>[
+              StoreSummary(id: 1, name: 'Main Branch (Mock)'),
+              StoreSummary(id: 2, name: 'City Center Branch (Mock)'),
+            ],
+            activeStoreId: null,
+          ),
+        FoundationUserRole.cashier => const UserContext(
+            user: <String, dynamic>{
+              'name': 'Demo Cashier (Mock)',
+              'role_preview': 'cashier',
+            },
+            business: <String, dynamic>{
+              'name': 'Demo Electronics Ltd (Mock)',
+            },
+            stores: <StoreSummary>[
+              StoreSummary(id: 1, name: 'Main Branch (Mock)'),
+            ],
+            activeStoreId: 1,
+          ),
+      },
       isMockSession: true,
     );
   }
@@ -486,15 +555,13 @@ class AuthController extends Notifier<AuthState> {
   /// Immediately invalidates the local session and leaves `authenticated` state,
   /// deletes stored credentials, and revokes the session remotely via
   /// `POST /auth/logout` using the captured session credential.
-  ///
-  /// Remote revocation failures and storage cleanup failures never leave the
-  /// local user authenticated or permit stale stored tokens to be reused.
   Future<void> logout() async {
     final wasMockSession = state.isMockSession;
     final refresher = ref.read(authTokenRefresherProvider);
     final storage = ref.read(secureStorageProvider);
     final repository = ref.read(authRepositoryProvider);
 
+    final opEpoch = ++_controllerOperationEpoch;
     var capturedAccessToken = refresher.currentAccessToken;
     final logoutGeneration = refresher.invalidateSession();
     state = const AuthState.loading();
@@ -519,16 +586,14 @@ class AuthController extends Notifier<AuthState> {
       );
     }
 
-    if (refresher.sessionGeneration != logoutGeneration) {
+    if (refresher.sessionGeneration != logoutGeneration ||
+        _controllerOperationEpoch != opEpoch) {
       await refresher.reconcileActiveSessionStorage();
       if (refresher.hasActiveSession) {
         return;
       }
     }
 
-    // Exit loading immediately once local invalidation and cleanup settle so
-    // the Login UI stays responsive and ready for a new sign-in even if remote
-    // revocation is slow or offline.
     if (cleanupError != null) {
       state = AuthState.error(
         'Signed out locally, but failed to remove stored credentials: ${cleanupError.message}',
@@ -547,7 +612,8 @@ class AuthController extends Notifier<AuthState> {
         // Remote logout failure must never restore local session or keep user signed in.
       }
 
-      if (refresher.sessionGeneration != logoutGeneration) {
+      if (refresher.sessionGeneration != logoutGeneration ||
+          _controllerOperationEpoch != opEpoch) {
         await refresher.reconcileActiveSessionStorage();
         if (refresher.hasActiveSession) {
           return;

@@ -99,7 +99,7 @@ class _AuthenticatedContextSummaryState
       'Authenticated Account',
     );
     final backendRole = _displayValue(
-      ctx?.user['role'] ?? ctx?.extra['role'],
+      ctx?.user['role'],
       'Unmapped',
     );
     final businessName = _displayValue(

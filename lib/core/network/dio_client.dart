@@ -233,28 +233,59 @@ class ApiClient {
             options.headers['X-App-Variant'] = _config.appVariant;
           }
 
-          // H-04 & S-06: Authorization must be omitted from public endpoints and
-          // must never reuse stale stored tokens once session is invalidated.
+          // H-04, S-06 & S-07: Authorization must be omitted from public endpoints
+          // and protected calls are fail-closed unless session is `active`
+          // (or `restoring` for the authorized bootstrap `GET /context` call).
           _removeHeaderCaseInsensitive(options.headers, 'Authorization');
           if (policy.requiresAuth) {
-            if (tokenRefresher?.isSessionInvalidated ?? false) {
-              handler.reject(
-                DioException(
-                  requestOptions: options,
-                  type: DioExceptionType.unknown,
-                  error: const UnauthorizedException(
-                    message:
-                        'Session has been invalidated; stale stored credentials cannot be reused.',
-                    code: 'session_invalidated',
+            final refresher = tokenRefresher;
+            if (refresher != null) {
+              final isAuthorizedBootstrap =
+                  refresher.sessionState == InMemorySessionState.restoring &&
+                      policy.normalizedMethod == 'GET' &&
+                      policy.normalizedPath == '/context';
+              final isPermitted =
+                  refresher.sessionState == InMemorySessionState.active ||
+                      isAuthorizedBootstrap;
+
+              if (!isPermitted) {
+                final (code, message) = switch (refresher.sessionState) {
+                  InMemorySessionState.invalidated => (
+                    'session_invalidated',
+                    'Session has been invalidated; stale stored credentials cannot be reused.',
                   ),
-                ),
-              );
-              return;
+                  InMemorySessionState.restoring => (
+                    'session_restoring',
+                    'Only bootstrap GET /context is permitted while restoring the session.',
+                  ),
+                  InMemorySessionState.uninitialized => (
+                    'session_not_ready',
+                    'Session is not initialized; protected requests require login or restoration first.',
+                  ),
+                  InMemorySessionState.active => ('unauthorized', ''),
+                };
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.unknown,
+                    error: UnauthorizedException(
+                      message: message,
+                      code: code,
+                    ),
+                  ),
+                );
+                return;
+              }
             }
 
             try {
               final tokens = await storage.readTokens();
-              if ((tokenRefresher?.isSessionInvalidated ?? false) ||
+              final stillPermitted = refresher == null ||
+                  refresher.sessionState == InMemorySessionState.active ||
+                  (refresher.sessionState == InMemorySessionState.restoring &&
+                      policy.normalizedMethod == 'GET' &&
+                      policy.normalizedPath == '/context');
+              if (!stillPermitted ||
                   (options.extra['_retriedAfterRefresh'] == true &&
                       (tokens == null || tokens.accessToken.isEmpty))) {
                 handler.reject(
@@ -417,13 +448,17 @@ class ApiClient {
           final alreadyRetried =
               error.requestOptions.extra['_retriedAfterRefresh'] == true;
           final refresher = tokenRefresher;
+          final isAuthorizedRetryState = refresher != null &&
+              (refresher.sessionState == InMemorySessionState.active ||
+                  (refresher.sessionState == InMemorySessionState.restoring &&
+                      policy.normalizedMethod == 'GET' &&
+                      policy.normalizedPath == '/context'));
           final isEligibleForRefreshRetry = error.response?.statusCode == 401 &&
               policy.requiresAuth &&
               policy.retryAfterAuthRefresh &&
               !isRetryExplicitlyDisabled &&
               !alreadyRetried &&
-              refresher != null &&
-              !refresher.isSessionInvalidated;
+              isAuthorizedRetryState;
 
           if (isEligibleForRefreshRetry) {
             final generationAtStart = refresher.sessionGeneration;

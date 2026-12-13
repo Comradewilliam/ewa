@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../features/authentication/domain/auth_models.dart';
 import '../../shared/models/api_envelopes.dart';
@@ -15,20 +16,23 @@ import 'idempotency_key_generator.dart';
 
 typedef TokenRefreshExecutor = Future<TokenData> Function(String refreshToken);
 
-/// Explicit in-memory validity state shared between [AuthTokenRefresher],
+/// Explicit in-memory session readiness state shared between [AuthTokenRefresher],
 /// `AuthController`, and `ApiClient`.
 ///
-/// Prevents reuse of stale tokens on disk if `clearTokens()` fails after
-/// logout or definitive `401` refresh rejection, while supporting cold-start
-/// restoration after app restart.
+/// Enforces fail-closed access control:
+/// - [uninitialized]: rejects all protected API requests.
+/// - [restoring]: permits only the authorized bootstrap `GET /context` request.
+/// - [active]: permits protected endpoints governed by [EndpointPolicy].
+/// - [invalidated]: rejects all protected requests and never reuses stale tokens.
 enum InMemorySessionState {
   uninitialized,
+  restoring,
   active,
   invalidated,
 }
 
-/// Serializes refresh-token rotation across concurrent requests and synchronizes
-/// refresh and login token persistence across monotonic session generations.
+/// Serializes refresh-token rotation across concurrent requests and enforces
+/// monotonic session generations and fail-closed readiness states.
 class AuthTokenRefresher {
   AuthTokenRefresher({
     required this.storage,
@@ -46,10 +50,10 @@ class AuthTokenRefresher {
   /// Monotonically incremented whenever a session is established or invalidated.
   int get sessionGeneration => _sessionGeneration;
 
-  /// Explicit in-memory session validity state.
+  /// Explicit in-memory session readiness state.
   InMemorySessionState get sessionState => _sessionState;
 
-  /// Whether a session is currently marked active in memory.
+  /// Whether a session is fully validated and marked active in memory.
   bool get hasActiveSession =>
       _sessionState == InMemorySessionState.active &&
       _currentSessionTokens != null;
@@ -66,23 +70,61 @@ class AuthTokenRefresher {
           ? _currentSessionTokens?.accessToken
           : null;
 
-  /// Establishes an already-persisted restored session as active in memory
-  /// prior to executing protected restoration requests (e.g. `GET /context`).
-  ///
-  /// Throws [UnauthorizedException] if [expectedGeneration] has already been
-  /// invalidated (for example by an overlapping logout).
-  void activateRestoredSession(
-    TokenData tokens, {
+  /// Test-only helper for unit tests exercising active-session 401 refresh
+  /// flows on pre-seeded storage without modifying storage counters.
+  @visibleForTesting
+  void markActiveSessionForTest(TokenData tokens) {
+    _currentSessionTokens = tokens;
+    _sessionState = InMemorySessionState.active;
+  }
+
+  /// Transitions the session into [InMemorySessionState.restoring] so only the
+  /// authorized bootstrap `GET /context` call may run while validating storage.
+  void beginSessionRestoration(
+    TokenData? storedTokens, {
     required int expectedGeneration,
   }) {
-    if (_sessionGeneration != expectedGeneration) {
+    if (_sessionGeneration != expectedGeneration ||
+        _sessionState == InMemorySessionState.invalidated) {
       throw const UnauthorizedException(
-        message: 'Session was invalidated during restoration.',
+        message: 'Session was invalidated before restoration could begin.',
         code: 'session_invalidated',
       );
     }
-    _currentSessionTokens = tokens;
+    _currentSessionTokens = storedTokens;
+    _sessionState = InMemorySessionState.restoring;
+  }
+
+  /// Marks restoration complete and transitions to [InMemorySessionState.active]
+  /// only after `GET /context` and role validation succeed.
+  void completeSessionRestoration(
+    TokenData? activeTokens, {
+    required int expectedGeneration,
+  }) {
+    if (_sessionGeneration != expectedGeneration ||
+        _sessionState != InMemorySessionState.restoring) {
+      throw const UnauthorizedException(
+        message: 'Session restoration state changed before activation.',
+        code: 'session_invalidated',
+      );
+    }
+    if (activeTokens != null) {
+      _currentSessionTokens = activeTokens;
+    }
     _sessionState = InMemorySessionState.active;
+  }
+
+  /// Steps back from [InMemorySessionState.restoring] to
+  /// [InMemorySessionState.uninitialized] after a recoverable offline/server
+  /// error so protected endpoints stay fail-closed while preserving credentials
+  /// for retry.
+  void failSessionRestorationRecoverably({required int expectedGeneration}) {
+    if (_sessionGeneration != expectedGeneration ||
+        _sessionState != InMemorySessionState.restoring) {
+      return;
+    }
+    _currentSessionTokens = null;
+    _sessionState = InMemorySessionState.uninitialized;
   }
 
   /// Marks bootstrap completion with no stored credentials.
@@ -92,13 +134,16 @@ class AuthTokenRefresher {
     _sessionState = InMemorySessionState.invalidated;
   }
 
-  /// Establishes a newly authenticated session with its own monotonic generation
-  /// and persists its tokens, reconciling deterministically if superseded.
+  /// Establishes a newly authenticated session with its own monotonic generation.
+  ///
+  /// Keeps session readiness non-active (`uninitialized`) while storage
+  /// persistence is pending, transitioning to [InMemorySessionState.active]
+  /// only after `replaceTokensAtomically` succeeds without being superseded.
   Future<void> establishSessionTokens(TokenData tokens) async {
     final generation = ++_sessionGeneration;
     _inFlightRefresh = null;
     _currentSessionTokens = tokens;
-    _sessionState = InMemorySessionState.active;
+    _sessionState = InMemorySessionState.uninitialized;
 
     try {
       await storage.replaceTokensAtomically(tokens);
@@ -119,15 +164,17 @@ class AuthTokenRefresher {
         code: 'session_invalidated',
       );
     }
+
+    _sessionState = InMemorySessionState.active;
   }
 
   /// Reconciles storage so it converges to the newest generation's desired state
-  /// (either the active session's tokens or cleared storage if logged out).
+  /// (either the newer login's tokens or cleared storage if logged out).
   Future<void> reconcileActiveSessionStorage() async {
     while (true) {
       final targetGeneration = _sessionGeneration;
       final targetTokens =
-          _sessionState == InMemorySessionState.active
+          _sessionState != InMemorySessionState.invalidated
               ? _currentSessionTokens
               : null;
       if (targetTokens != null) {
@@ -218,7 +265,11 @@ class AuthTokenRefresher {
       }
 
       _currentSessionTokens = nextTokens;
-      _sessionState = InMemorySessionState.active;
+      // Only keep active if already active; cold-start `restoring` must remain
+      // `restoring` until GET /context and role validation complete (S07).
+      if (_sessionState != InMemorySessionState.restoring) {
+        _sessionState = InMemorySessionState.active;
+      }
       if (!completer.isCompleted) {
         completer.complete(nextTokens);
       }
@@ -229,6 +280,9 @@ class AuthTokenRefresher {
       if (_sessionGeneration == generation &&
           reportedError is UnauthorizedException &&
           reportedError.code != 'session_invalidated') {
+        // S-06: Mark the session invalidated in memory IMMEDIATELY before
+        // attempting storage deletion, so even if clearTokens() throws, stale
+        // stored tokens cannot be reused by ApiClient or refreshSerialized().
         // S-06: Mark the session invalidated in memory IMMEDIATELY before
         // attempting storage deletion, so even if clearTokens() throws, stale
         // stored tokens cannot be reused by ApiClient or refreshSerialized().
@@ -321,7 +375,6 @@ class DioAuthRefreshExecutor {
   }) {
     final location = response.headers.value('location');
     if (location != null && location.trim().isNotEmpty) {
-      // Surface specific unsafe redirect diagnostics if destination violates origin/TLS.
       EndpointPolicy.validateRedirectLocation(
         baseUri: baseUri,
         requestUri: response.requestOptions.uri,

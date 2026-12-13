@@ -101,11 +101,16 @@ class StoreSummary {
 
   factory StoreSummary.fromJson(Map<String, dynamic> json) {
     final rawId = json['id'];
-    final id = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '') ?? 0;
-    final name = (json['name'] ?? '').toString();
+    if (rawId is! int || rawId <= 0) {
+      throw const FormatException('Store.id must be a positive integer.');
+    }
+    final rawName = json['name'];
+    if (rawName is! String || rawName.trim().isEmpty) {
+      throw const FormatException('Store.name must be a non-empty string.');
+    }
     return StoreSummary(
-      id: id,
-      name: name,
+      id: rawId,
+      name: rawName.trim(),
       extra: Map<String, dynamic>.unmodifiable(json),
     );
   }
@@ -137,18 +142,51 @@ class UserContext {
 
   factory UserContext.fromJson(Map<String, dynamic> json) {
     final rawUser = json['user'];
-    final rawBusiness = json['business'];
-    final rawPerms = json['permissions'];
-    final rawStores = json['stores'];
-    final rawActiveStore = json['active_store_id'];
+    if (rawUser != null && rawUser is! Map) {
+      throw const FormatException('Context.user must be an object.');
+    }
 
-    final parsedStores = <StoreSummary>[];
-    if (rawStores is List) {
-      for (final item in rawStores) {
-        if (item is Map) {
-          parsedStores.add(StoreSummary.fromJson(Map<String, dynamic>.from(item)));
-        }
+    final rawBusiness = json['business'];
+    if (rawBusiness != null && rawBusiness is! Map) {
+      throw const FormatException('Context.business must be an object.');
+    }
+
+    final rawPerms = json['permissions'];
+    final parsedPermissions = <String>[];
+    if (rawPerms != null) {
+      if (rawPerms is! List) {
+        throw const FormatException('Context.permissions must be a list of strings.');
       }
+      for (final item in rawPerms) {
+        if (item is! String || item.trim().isEmpty) {
+          throw const FormatException(
+            'Context.permissions must contain only non-empty strings.',
+          );
+        }
+        parsedPermissions.add(item);
+      }
+    }
+
+    final rawStores = json['stores'];
+    final parsedStores = <StoreSummary>[];
+    if (rawStores != null) {
+      if (rawStores is! List) {
+        throw const FormatException('Context.stores must be a list.');
+      }
+      for (final item in rawStores) {
+        if (item is! Map) {
+          throw const FormatException('Context.stores entries must be objects.');
+        }
+        parsedStores.add(StoreSummary.fromJson(Map<String, dynamic>.from(item)));
+      }
+    }
+
+    final rawActiveStore = json['active_store_id'];
+    if (rawActiveStore != null &&
+        (rawActiveStore is! int || rawActiveStore <= 0)) {
+      throw const FormatException(
+        'Context.active_store_id must be a positive integer or null.',
+      );
     }
 
     const knownKeys = <String>{
@@ -175,13 +213,9 @@ class UserContext {
               Map<String, dynamic>.from(rawBusiness),
             )
           : const <String, dynamic>{},
-      permissions: rawPerms is List
-          ? List<String>.unmodifiable(rawPerms.map((e) => e.toString()))
-          : const <String>[],
+      permissions: List<String>.unmodifiable(parsedPermissions),
       stores: List<StoreSummary>.unmodifiable(parsedStores),
-      activeStoreId: rawActiveStore is int
-          ? rawActiveStore
-          : int.tryParse(rawActiveStore?.toString() ?? ''),
+      activeStoreId: rawActiveStore as int?,
       extra: Map<String, dynamic>.unmodifiable(extraFields),
     );
   }

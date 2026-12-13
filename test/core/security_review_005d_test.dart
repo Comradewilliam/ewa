@@ -510,7 +510,7 @@ void main() {
               message: 'Refresh revoked',
             );
           },
-        );
+        )..markActiveSessionForTest(storage.tokens!);
         var protectedCalls = 0;
         final client = ApiClient(
           config: config,
@@ -647,7 +647,7 @@ void main() {
     );
 
     test(
-      'session restoration explicitly marks in-memory session active before protected GET /context runs',
+      'session restoration uses restoring state for GET /context before activating session',
       () async {
         final fixedNow = DateTime.utc(2026, 12, 12, 12);
         final config = _httpsConfig();
@@ -663,7 +663,8 @@ void main() {
           executor: (_) async => throw StateError('Unused'),
         );
 
-        var sessionWasActiveBeforeContext = false;
+        var sessionStateDuringContext = InMemorySessionState.uninitialized;
+        var sessionWasActiveBeforeContext = true;
         final client = ApiClient(
           config: config,
           storage: storage,
@@ -672,6 +673,7 @@ void main() {
           tokenRefresher: refresher,
           dioOverride: _buildStubDio(config, (options) async {
             if (options.path == '/context') {
+              sessionStateDuringContext = refresher.sessionState;
               sessionWasActiveBeforeContext = refresher.hasActiveSession;
               return _jsonResponse(200, <String, dynamic>{
                 'success': true,
@@ -702,10 +704,13 @@ void main() {
         );
         addTearDown(container.dispose);
 
+        expect(refresher.sessionState, InMemorySessionState.uninitialized);
         expect(refresher.hasActiveSession, isFalse);
         await container.read(authControllerProvider.notifier).initializeSession();
 
-        expect(sessionWasActiveBeforeContext, isTrue);
+        expect(sessionStateDuringContext, InMemorySessionState.restoring);
+        expect(sessionWasActiveBeforeContext, isFalse);
+        expect(refresher.sessionState, InMemorySessionState.active);
         expect(refresher.hasActiveSession, isTrue);
         expect(container.read(authControllerProvider).isAuthenticated, isTrue);
       },
