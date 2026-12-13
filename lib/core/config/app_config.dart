@@ -29,10 +29,14 @@ class AppConfig {
   final bool enableDebugLogging;
 
   /// Builds configuration from compile-time `--dart-define` values.
+  ///
+  /// Defaults to the documented official Production `/api/v1` endpoint
+  /// (`https://ewarrant.co.tz/api/v1`) unless overridden via `EWARRANT_ENV` or
+  /// `EWARRANT_API_BASE_URL`.
   factory AppConfig.fromEnvironment() {
     const envRaw = String.fromEnvironment(
       'EWARRANT_ENV',
-      defaultValue: 'development',
+      defaultValue: 'production',
     );
     const customBaseUrl = String.fromEnvironment('EWARRANT_API_BASE_URL');
     const appVariantRaw = String.fromEnvironment(

@@ -1,13 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../authentication/presentation/auth_controller.dart';
+import 'authenticated_context_summary.dart';
 
-/// Basic Cashier dashboard shell using clearly identified mock branch data.
-///
-/// Payment UI and full business module integrations are intentionally excluded.
+/// Cashier / Employee dashboard shell scoped to backend `Context` (`stores` and
+/// `permissions[]`) while keeping restricted modules disabled.
 class CashierDashboardShell extends ConsumerStatefulWidget {
   const CashierDashboardShell({super.key});
 
@@ -23,8 +22,17 @@ class _CashierDashboardShellState extends ConsumerState<CashierDashboardShell> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
     final stores = authState.context?.stores ?? const [];
-    final branchLabel =
-        stores.isNotEmpty ? stores.first.name : 'Assigned Branch (Mock)';
+    final activeId = authState.context?.activeStoreId;
+    var branchLabel = 'Assigned Branch';
+    for (final store in stores) {
+      if (store.id == activeId) {
+        branchLabel = store.name;
+        break;
+      }
+    }
+    if (branchLabel == 'Assigned Branch' && stores.isNotEmpty) {
+      branchLabel = stores.first.name;
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -45,20 +53,21 @@ class _CashierDashboardShellState extends ConsumerState<CashierDashboardShell> {
           IconButton(
             tooltip: 'Logout',
             icon: const Icon(Icons.logout_rounded),
-            onPressed: () =>
-                ref.read(authControllerProvider.notifier).logout(),
+            onPressed: authState.isLoading
+                ? null
+                : () => ref.read(authControllerProvider.notifier).logout(),
           ),
         ],
       ),
       body: SafeArea(
         child: _selectedIndex == 0
-            ? _CashierHomeMockBody(branchLabel: branchLabel)
+            ? AuthenticatedContextSummary(authState: authState)
             : EwEmptyStateView(
                 title: _selectedIndex == 1
-                    ? 'Branch Warrants (Foundation Placeholder)'
-                    : 'Branch Customers (Foundation Placeholder)',
+                    ? 'Branch Warrants (Pending Next Task)'
+                    : 'Branch Customers (Pending Next Task)',
                 message:
-                    'Role-scoped business modules await official Context.permissions[] schema confirmation and staging testing.',
+                    'Role-scoped business modules are enforced by backend permissions and follow after authentication integration.',
                 icon: Icons.lock_outline_rounded,
               ),
       ),
@@ -84,85 +93,6 @@ class _CashierDashboardShellState extends ConsumerState<CashierDashboardShell> {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _CashierHomeMockBody extends StatelessWidget {
-  const _CashierHomeMockBody({required this.branchLabel});
-
-  final String branchLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        EwCard(
-          backgroundColor: AppColors.secondaryGoldSoft,
-          borderColor: AppColors.secondaryGoldDark,
-          child: Row(
-            children: [
-              const Icon(
-                Icons.info_outline_rounded,
-                color: AppColors.primaryNavyDark,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'MOCK DATA — FOUNDATION PREVIEW. Cashier branch metrics below are sample placeholders, not live backend data.',
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: AppColors.primaryNavyDark,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        EwCard(
-          child: Row(
-            children: [
-              const Icon(Icons.store_outlined, color: AppColors.primaryNavy),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Assigned Branch (Mock)', style: textTheme.labelMedium),
-                    const SizedBox(height: 2),
-                    Text(branchLabel, style: textTheme.titleMedium),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: const [
-            Expanded(
-              child: EwKpiCard(
-                title: 'Branch Warrants (Mock)',
-                value: '7',
-                subtitle: 'Today sample',
-                icon: Icons.verified_outlined,
-              ),
-            ),
-            SizedBox(width: 12),
-            Expanded(
-              child: EwKpiCard(
-                title: 'Branch Sales (Mock)',
-                value: '5',
-                subtitle: 'Today sample',
-                icon: Icons.point_of_sale_outlined,
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 }

@@ -1,14 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../authentication/presentation/auth_controller.dart';
+import 'authenticated_context_summary.dart';
 
-/// Basic Business Owner mobile dashboard shell using clearly identified mock data.
-///
-/// Follows the proposed mobile-first navigation shell (pending prototype approval).
-/// Payment UI and full business module integrations are intentionally excluded.
+/// Business Owner dashboard shell showing authenticated backend `Context`
+/// (stores, permissions, business/account info) with deferred module tabs.
 class OwnerDashboardShell extends ConsumerStatefulWidget {
   const OwnerDashboardShell({super.key});
 
@@ -24,8 +22,7 @@ class _OwnerDashboardShellState extends ConsumerState<OwnerDashboardShell> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
     final businessName =
-        (authState.context?.business['name'] ?? 'Demo Business (Mock)')
-            .toString();
+        (authState.context?.business['name'] ?? 'eWarrant Business').toString();
 
     return Scaffold(
       appBar: AppBar(
@@ -46,15 +43,16 @@ class _OwnerDashboardShellState extends ConsumerState<OwnerDashboardShell> {
           IconButton(
             tooltip: 'Logout',
             icon: const Icon(Icons.logout_rounded),
-            onPressed: () =>
-                ref.read(authControllerProvider.notifier).logout(),
+            onPressed: authState.isLoading
+                ? null
+                : () => ref.read(authControllerProvider.notifier).logout(),
           ),
         ],
       ),
       body: SafeArea(
         child: _selectedIndex == 0
-            ? const _OwnerHomeMockBody()
-            : _FoundationSectionPlaceholder(
+            ? AuthenticatedContextSummary(authState: authState)
+            : _DeferredSectionPlaceholder(
                 title: _tabTitle(_selectedIndex),
               ),
       ),
@@ -95,112 +93,17 @@ class _OwnerDashboardShellState extends ConsumerState<OwnerDashboardShell> {
 
   String _tabTitle(int index) {
     return switch (index) {
-      1 => 'Warrants (Foundation Placeholder)',
-      2 => 'Operations Hub (Foundation Placeholder)',
-      3 => 'Messaging Hub (Foundation Placeholder)',
-      4 => 'Manage & Settings (Foundation Placeholder)',
+      1 => 'Warrants (Pending Next Task)',
+      2 => 'Operations Hub (Pending Next Task)',
+      3 => 'Messaging Hub (Pending Next Task)',
+      4 => 'Manage & Settings (Pending Next Task)',
       _ => 'Owner Dashboard',
     };
   }
 }
 
-class _OwnerHomeMockBody extends StatelessWidget {
-  const _OwnerHomeMockBody();
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        EwCard(
-          backgroundColor: AppColors.secondaryGoldSoft,
-          borderColor: AppColors.secondaryGoldDark,
-          child: Row(
-            children: [
-              const Icon(
-                Icons.info_outline_rounded,
-                color: AppColors.primaryNavyDark,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'MOCK DATA — FOUNDATION PREVIEW. Values below are sample placeholders, not live production records.',
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: AppColors.primaryNavyDark,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: const [
-            Expanded(
-              child: EwKpiCard(
-                title: 'Warrants (Mock)',
-                value: '24',
-                subtitle: 'Sample count',
-                icon: Icons.verified_outlined,
-              ),
-            ),
-            SizedBox(width: 12),
-            Expanded(
-              child: EwKpiCard(
-                title: 'Active (Mock)',
-                value: '18',
-                subtitle: 'Sample active',
-                icon: Icons.check_circle_outline,
-                accentColor: AppColors.success,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: const [
-            Expanded(
-              child: EwKpiCard(
-                title: 'SMS Credits (Mock)',
-                value: '120',
-                subtitle: 'Sample balance',
-                icon: Icons.sms_outlined,
-              ),
-            ),
-            SizedBox(width: 12),
-            Expanded(
-              child: EwKpiCard(
-                title: 'Document Credits (Mock)',
-                value: '45',
-                subtitle: 'Sample balance',
-                icon: Icons.description_outlined,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        EwCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Store Scope (Mock)', style: textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Text(
-                'All Stores (2 mock branches). Multi-store switching and live API integration await staging and schema verification.',
-                style: textTheme.bodyMedium,
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _FoundationSectionPlaceholder extends StatelessWidget {
-  const _FoundationSectionPlaceholder({required this.title});
+class _DeferredSectionPlaceholder extends StatelessWidget {
+  const _DeferredSectionPlaceholder({required this.title});
 
   final String title;
 
@@ -209,7 +112,7 @@ class _FoundationSectionPlaceholder extends StatelessWidget {
     return EwEmptyStateView(
       title: title,
       message:
-          'Full business modules, web-session handoff, and payment features are intentionally deferred until Task 005 review and backend confirmations.',
+          'Task 006A covers production authentication, /me, /context, session restoration, and logout. Business feature modules follow in subsequent tasks.',
       icon: Icons.layers_outlined,
     );
   }

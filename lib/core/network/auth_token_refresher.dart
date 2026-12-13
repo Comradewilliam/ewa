@@ -59,6 +59,13 @@ class AuthTokenRefresher {
   bool get isSessionInvalidated =>
       _sessionState == InMemorySessionState.invalidated;
 
+  /// Current active access token in memory, used to capture session credentials
+  /// for remote logout revocation prior to local invalidation.
+  String? get currentAccessToken =>
+      _sessionState == InMemorySessionState.active
+          ? _currentSessionTokens?.accessToken
+          : null;
+
   /// Establishes an already-persisted restored session as active in memory
   /// prior to executing protected restoration requests (e.g. `GET /context`).
   ///

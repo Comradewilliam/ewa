@@ -1,26 +1,38 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/core_providers.dart';
 import '../../../core/errors/app_exception.dart';
+import '../../../core/security/secure_storage_service.dart';
 import '../domain/auth_models.dart';
 import '../domain/auth_state.dart';
 
-/// Controls authentication state, stored-session restoration, and logout
-/// synchronization while keeping production live login disabled in foundation.
+/// Controls production authentication, stored-session restoration, role-aware
+/// context updates, and synchronized local + remote logout.
 class AuthController extends Notifier<AuthState> {
   @override
   AuthState build() => const AuthState.initial();
 
+  static String? _boundedDeviceString(String value, int maxLength) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    return trimmed.length <= maxLength
+        ? trimmed
+        : trimmed.substring(0, maxLength);
+  }
+
+  static String _currentPlatform() {
+    if (kIsWeb) return 'web';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'android',
+      TargetPlatform.iOS => 'ios',
+      _ => 'unknown',
+    };
+  }
+
   /// Restores a stored session on bootstrap if credentials exist in secure storage.
-  ///
-  /// - Missing credentials -> [AuthStatus.unauthenticated].
-  /// - Valid access token -> fetches `/context` and restores session.
-  /// - Expired access token -> refreshes atomically via `AuthTokenRefresher`
-  ///   then fetches `/context`.
-  /// - Rejected refresh / 401 -> clears invalid credentials and requires login.
-  /// - Network timeout / unreachable -> preserves stored credentials and
-  ///   exposes a recoverable error state (`canRetryRestore: true`).
-  /// - Secure-storage failure -> surfaces a [AuthFailureKind.storage] error.
   Future<void> initializeSession() async {
     if (state.status != AuthStatus.initial) return;
     await _restoreSession();
@@ -72,7 +84,7 @@ class AuthController extends Notifier<AuthState> {
         await refresher.refreshSerialized();
         if (refresher.sessionGeneration != startGeneration) return;
       } else {
-        // S-06: Explicitly establish active in-memory session state before
+        // Explicitly establish active in-memory session state before
         // sending protected GET /context during bootstrap/restoration.
         refresher.activateRestoredSession(
           storedTokens,
@@ -85,7 +97,7 @@ class AuthController extends Notifier<AuthState> {
 
       final resolvedRole = _resolveRole(userContext);
       if (resolvedRole == null) {
-        // Keep unknown Context.user schemas safe instead of guessing Owner privileges.
+        refresher.invalidateSession();
         state = const AuthState.error(
           'Session context did not contain a recognized user role mapping.',
           failureKind: AuthFailureKind.configuration,
@@ -124,7 +136,6 @@ class AuthController extends Notifier<AuthState> {
         failureKind: AuthFailureKind.unauthorized,
       );
     } on ForbiddenException catch (error) {
-      // 403 does not prove invalid credentials and must not suggest network retry.
       if (refresher.sessionGeneration != startGeneration) return;
       state = AuthState.error(
         error.message,
@@ -190,7 +201,6 @@ class AuthController extends Notifier<AuthState> {
         canRetryRestore: true,
       );
     } catch (_) {
-      // Do not misclassify unexpected application errors as network retry failures.
       if (refresher.sessionGeneration != startGeneration) return;
       state = const AuthState.error(
         'An unexpected application error occurred while restoring the session.',
@@ -199,45 +209,232 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
-  /// Conservative role resolver pending client sample `Context.user` payloads.
-  ///
-  /// Returns `null` when unknown rather than inventing undocumented fields or
-  /// assuming Business Owner privileges.
-  static FoundationUserRole? _resolveRole(UserContext context) {
-    final rawRole = context.user['role'];
-    if (rawRole is! String) return null;
-    return switch (rawRole.trim().toLowerCase()) {
-      'business_owner' || 'owner' => FoundationUserRole.businessOwner,
-      'cashier' => FoundationUserRole.cashier,
-      _ => null,
-    };
-  }
-
-  /// Validates login input locally and reports that live `/api/v1/auth/login`
-  /// execution is gated until staging & schema completion.
+  /// Signs in via documented `POST /api/v1/auth/login`, validates backend
+  /// `Context` role authority, persists tokens atomically, and routes cleanly.
   Future<void> submitLoginAttempt({
     required String phone,
     required String password,
   }) async {
-    state = const AuthState.loading();
-    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (state.isLoading) return;
 
     final cleanPhone = phone.trim();
     if (cleanPhone.isEmpty || password.length < 6) {
       state = const AuthState.error(
         'Enter a valid phone number and a password of at least 6 characters.',
+        failureKind: AuthFailureKind.validation,
       );
       return;
     }
 
-    // Strict Task 005/005B constraint: do NOT perform production authentication requests.
-    state = const AuthState.error(
-      'Live authentication is disabled in Task 005 Flutter Foundation. '
-      'Use the Foundation Preview actions below to inspect Owner or Cashier shells.',
+    state = const AuthState.loading();
+
+    final storage = ref.read(secureStorageProvider);
+    final refresher = ref.read(authTokenRefresherProvider);
+    final repository = ref.read(authRepositoryProvider);
+
+    String? deviceId;
+    if (storage is DeviceIdentityStorage) {
+      try {
+        deviceId = await (storage as DeviceIdentityStorage).getOrCreateDeviceId();
+      } catch (_) {
+        deviceId = null;
+      }
+    }
+
+    String? osVersion;
+    if (!kIsWeb) {
+      try {
+        osVersion = _boundedDeviceString(Platform.operatingSystemVersion, 64);
+      } catch (_) {
+        osVersion = null;
+      }
+    }
+
+    final request = LoginRequest(
+      phone: cleanPhone,
+      password: password,
+      deviceId: deviceId,
+      platform: _currentPlatform(),
+      appVersion: '1.0.0',
+      osVersion: osVersion,
     );
+
+    try {
+      final authData = await repository.login(request);
+      final role = _resolveRole(authData.context);
+      if (role == null) {
+        refresher.invalidateSession();
+        state = const AuthState.error(
+          'Authentication succeeded, but backend context did not contain a recognized Business Owner or Cashier role.',
+          failureKind: AuthFailureKind.configuration,
+        );
+        return;
+      }
+
+      await refresher.establishSessionTokens(authData.tokens);
+      if (!refresher.hasActiveSession) {
+        return;
+      }
+
+      state = AuthState.authenticated(
+        role: role,
+        context: authData.context,
+        isMockSession: false,
+      );
+    } on ValidationException catch (error) {
+      state = AuthState.error(
+        _formatValidationMessage(error),
+        failureKind: AuthFailureKind.validation,
+      );
+    } on UnauthorizedException catch (error) {
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.unauthorized,
+      );
+    } on ForbiddenException catch (error) {
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.forbidden,
+      );
+    } on RateLimitedException catch (error) {
+      final waitNote = error.retryAfterSeconds != null
+          ? ' Please wait ${error.retryAfterSeconds} seconds before retrying.'
+          : '';
+      state = AuthState.error(
+        '${error.message}$waitNote',
+        failureKind: AuthFailureKind.networkRecoverable,
+      );
+    } on StorageException catch (error) {
+      refresher.invalidateSession();
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.storage,
+      );
+    } on ConfigurationException catch (error) {
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.configuration,
+      );
+    } on FormatException catch (_) {
+      state = const AuthState.error(
+        'Received a malformed authentication response from the server.',
+        failureKind: AuthFailureKind.configuration,
+      );
+    } on TypeError catch (_) {
+      state = const AuthState.error(
+        'Received an incompatible authentication schema from the server.',
+        failureKind: AuthFailureKind.configuration,
+      );
+    } on NetworkTimeoutException catch (error) {
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.networkRecoverable,
+      );
+    } on BackendUnreachableException catch (error) {
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.networkRecoverable,
+      );
+    } on ServerException catch (error) {
+      state = AuthState.error(
+        error.message,
+        failureKind: error.code == 'invalid_response'
+            ? AuthFailureKind.configuration
+            : AuthFailureKind.networkRecoverable,
+      );
+    } catch (_) {
+      state = const AuthState.error(
+        'An unexpected application error occurred while signing in.',
+        failureKind: AuthFailureKind.unexpected,
+      );
+    }
   }
 
-  /// Opens a clearly labelled mock dashboard shell for UI/navigation verification.
+  /// Performs a read-only refresh of the authenticated `/context` or `/me` payload.
+  Future<UserContext?> refreshSessionContext({bool useMeEndpoint = false}) async {
+    if (!state.isAuthenticated || state.isMockSession) {
+      return state.context;
+    }
+
+    final refresher = ref.read(authTokenRefresherProvider);
+    final repository = ref.read(authRepositoryProvider);
+    final startGeneration = refresher.sessionGeneration;
+
+    try {
+      final updated = useMeEndpoint
+          ? await repository.fetchMe()
+          : await repository.fetchContext();
+      if (refresher.sessionGeneration != startGeneration ||
+          !refresher.hasActiveSession) {
+        return null;
+      }
+
+      final role = _resolveRole(updated);
+      if (role == null) {
+        refresher.invalidateSession();
+        state = const AuthState.error(
+          'Updated context is missing a recognized user role mapping.',
+          failureKind: AuthFailureKind.configuration,
+        );
+        return null;
+      }
+
+      state = AuthState.authenticated(
+        role: role,
+        context: updated,
+        isMockSession: false,
+      );
+      return updated;
+    } on UnauthorizedException catch (error) {
+      if (refresher.sessionGeneration != startGeneration) return null;
+      refresher.invalidateSession();
+      try {
+        await ref.read(secureStorageProvider).clearTokens();
+      } on StorageException catch (cleanupError) {
+        if (refresher.hasActiveSession) return null;
+        state = AuthState.error(
+          cleanupError.message,
+          failureKind: AuthFailureKind.storage,
+        );
+        return null;
+      }
+      if (refresher.hasActiveSession) return null;
+      state = AuthState.error(
+        error.message,
+        failureKind: AuthFailureKind.unauthorized,
+      );
+      return null;
+    }
+  }
+
+  static String _formatValidationMessage(ValidationException error) {
+    if (error.fields.isEmpty) return error.message;
+    final details = error.fields.entries
+        .expand((entry) => entry.value)
+        .map((m) => m.trim())
+        .where((m) => m.isNotEmpty)
+        .take(3)
+        .toList(growable: false);
+    if (details.isEmpty) return error.message;
+    return details.join(' ');
+  }
+
+  /// Conservative backend role resolver from documented `Context` payloads.
+  ///
+  /// Returns `null` when missing or unrecognized so restricted callers cannot
+  /// obtain Owner/Cashier permissions by assumption.
+  static FoundationUserRole? _resolveRole(UserContext context) {
+    final rawRole = context.user['role'] ?? context.extra['role'];
+    if (rawRole is! String) return null;
+    return switch (rawRole.trim().toLowerCase()) {
+      'business_owner' || 'owner' => FoundationUserRole.businessOwner,
+      'cashier' || 'employee' => FoundationUserRole.cashier,
+      _ => null,
+    };
+  }
+
+  /// Test helper seeding an in-memory authenticated shell without network IO.
+  @visibleForTesting
   void enterMockShell(FoundationUserRole role) {
     final mockContext = switch (role) {
       FoundationUserRole.businessOwner => const UserContext(
@@ -286,39 +483,40 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
-  /// Invalidates the current session generation in memory before clearing
-  /// stored tokens, ensuring the UI immediately leaves `authenticated` state
-  /// and surfacing any storage deletion failure distinctly.
+  /// Immediately invalidates the local session and leaves `authenticated` state,
+  /// deletes stored credentials, and revokes the session remotely via
+  /// `POST /auth/logout` using the captured session credential.
+  ///
+  /// Remote revocation failures and storage cleanup failures never leave the
+  /// local user authenticated or permit stale stored tokens to be reused.
   Future<void> logout() async {
+    final wasMockSession = state.isMockSession;
     final refresher = ref.read(authTokenRefresherProvider);
+    final storage = ref.read(secureStorageProvider);
+    final repository = ref.read(authRepositoryProvider);
+
+    var capturedAccessToken = refresher.currentAccessToken;
     final logoutGeneration = refresher.invalidateSession();
     state = const AuthState.loading();
 
+    if (!wasMockSession &&
+        (capturedAccessToken == null || capturedAccessToken.isEmpty)) {
+      try {
+        capturedAccessToken = (await storage.readTokens())?.accessToken;
+      } catch (_) {
+        capturedAccessToken = null;
+      }
+    }
+
+    StorageException? cleanupError;
     try {
-      await ref.read(secureStorageProvider).clearTokens();
+      await storage.clearTokens();
     } on StorageException catch (error) {
-      if (refresher.sessionGeneration != logoutGeneration) {
-        await refresher.reconcileActiveSessionStorage();
-        if (refresher.hasActiveSession) {
-          return;
-        }
-      }
-      state = AuthState.error(
-        'Signed out locally, but failed to remove stored credentials: ${error.message}',
-        failureKind: AuthFailureKind.storage,
-      );
-      return;
+      cleanupError = error;
     } catch (_) {
-      if (refresher.sessionGeneration != logoutGeneration &&
-          refresher.hasActiveSession) {
-        await refresher.reconcileActiveSessionStorage();
-        return;
-      }
-      state = const AuthState.error(
-        'Signed out locally, but failed to remove stored credentials from secure storage.',
-        failureKind: AuthFailureKind.storage,
+      cleanupError = const StorageException(
+        message: 'Failed to remove stored credentials from secure storage.',
       );
-      return;
     }
 
     if (refresher.sessionGeneration != logoutGeneration) {
@@ -327,7 +525,35 @@ class AuthController extends Notifier<AuthState> {
         return;
       }
     }
-    state = const AuthState.unauthenticated();
+
+    // Exit loading immediately once local invalidation and cleanup settle so
+    // the Login UI stays responsive and ready for a new sign-in even if remote
+    // revocation is slow or offline.
+    if (cleanupError != null) {
+      state = AuthState.error(
+        'Signed out locally, but failed to remove stored credentials: ${cleanupError.message}',
+        failureKind: AuthFailureKind.storage,
+      );
+    } else {
+      state = const AuthState.unauthenticated();
+    }
+
+    if (!wasMockSession &&
+        capturedAccessToken != null &&
+        capturedAccessToken.isNotEmpty) {
+      try {
+        await repository.logoutRemote(capturedAccessToken);
+      } catch (_) {
+        // Remote logout failure must never restore local session or keep user signed in.
+      }
+
+      if (refresher.sessionGeneration != logoutGeneration) {
+        await refresher.reconcileActiveSessionStorage();
+        if (refresher.hasActiveSession) {
+          return;
+        }
+      }
+    }
   }
 }
 

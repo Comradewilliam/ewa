@@ -82,7 +82,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                 const EwLoadingIndicator(centered: false),
                 const SizedBox(height: 12),
                 Text(
-                  '${config.environment.label} Foundation',
+                  '${config.environment.label} · Checking session...',
                   style: textTheme.labelMedium?.copyWith(
                     color: AppColors.secondaryGold,
                   ),

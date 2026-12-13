@@ -125,6 +125,7 @@ class UserContext {
     this.permissions = const <String>[],
     this.stores = const <StoreSummary>[],
     this.activeStoreId,
+    this.extra = const <String, dynamic>{},
   });
 
   final Map<String, dynamic> user;
@@ -132,6 +133,7 @@ class UserContext {
   final List<String> permissions;
   final List<StoreSummary> stores;
   final int? activeStoreId;
+  final Map<String, dynamic> extra;
 
   factory UserContext.fromJson(Map<String, dynamic> json) {
     final rawUser = json['user'];
@@ -149,6 +151,21 @@ class UserContext {
       }
     }
 
+    const knownKeys = <String>{
+      'user',
+      'business',
+      'permissions',
+      'stores',
+      'active_store_id',
+      'access_token',
+      'refresh_token',
+      'expires_at',
+    };
+    final extraFields = <String, dynamic>{
+      for (final entry in json.entries)
+        if (!knownKeys.contains(entry.key)) entry.key: entry.value,
+    };
+
     return UserContext(
       user: rawUser is Map
           ? Map<String, dynamic>.unmodifiable(Map<String, dynamic>.from(rawUser))
@@ -165,10 +182,12 @@ class UserContext {
       activeStoreId: rawActiveStore is int
           ? rawActiveStore
           : int.tryParse(rawActiveStore?.toString() ?? ''),
+      extra: Map<String, dynamic>.unmodifiable(extraFields),
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+        ...extra,
         'user': user,
         'business': business,
         'permissions': permissions,

@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/authentication/data/auth_repository.dart';
 import '../../features/authentication/domain/auth_models.dart';
-import '../../shared/models/api_envelopes.dart';
 import '../network/auth_token_refresher.dart';
 import '../network/connectivity_monitor.dart';
 import '../network/dio_client.dart';
@@ -31,7 +31,9 @@ final idempotencyKeyGeneratorProvider = Provider<IdempotencyKeyGenerator>((ref) 
 });
 
 final secureStorageProvider = Provider<SecureStorageService>((ref) {
-  return FlutterSecureStorageAdapter();
+  return FlutterSecureStorageAdapter(
+    idGenerator: ref.watch(idempotencyKeyGeneratorProvider),
+  );
 });
 
 final connectivityMonitorProvider = Provider<ConnectivityMonitor>((ref) {
@@ -60,6 +62,17 @@ final authRefreshExecutorProvider = Provider<TokenRefreshExecutor>((ref) {
   return executor.call;
 });
 
+/// Isolated redirect-safe executor for `POST /auth/logout`.
+final authRemoteLogoutExecutorProvider = Provider<RemoteLogoutExecutor>((ref) {
+  final executor = DioAuthLogoutExecutor(
+    config: ref.watch(appConfigProvider),
+    logger: ref.watch(appLoggerProvider),
+    idGenerator: ref.watch(idempotencyKeyGeneratorProvider),
+    connectivityMonitor: ref.watch(connectivityMonitorProvider),
+  );
+  return executor.call;
+});
+
 /// Single shared refresher instance wired into both [apiClientProvider] and
 /// `AuthController` for serialized rotation and logout synchronization.
 final authTokenRefresherProvider = Provider<AuthTokenRefresher>((ref) {
@@ -80,28 +93,17 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   );
 });
 
+/// Official authentication repository backed by [ApiClient] and
+/// [authRemoteLogoutExecutorProvider].
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  return ApiAuthRepository(
+    apiClient: ref.watch(apiClientProvider),
+    remoteLogoutExecutor: ref.watch(authRemoteLogoutExecutorProvider),
+  );
+});
+
 /// Fetches the authenticated `Context` payload (`GET /context`).
 final authContextFetcherProvider = Provider<AuthContextFetcher>((ref) {
-  final client = ref.watch(apiClientProvider);
-  return () {
-    return client.request<UserContext>(
-      '/context',
-      method: 'GET',
-      parser: (raw) {
-        if (raw is! Map) {
-          throw const FormatException('Missing SuccessEnvelope map for /context.');
-        }
-        final envelope = SuccessEnvelope.fromJson<UserContext>(
-          Map<String, dynamic>.from(raw),
-          (data) {
-            if (data is! Map) {
-              throw const FormatException('Missing Context data object.');
-            }
-            return UserContext.fromJson(Map<String, dynamic>.from(data));
-          },
-        );
-        return envelope.data;
-      },
-    );
-  };
+  final repository = ref.watch(authRepositoryProvider);
+  return repository.fetchContext;
 });

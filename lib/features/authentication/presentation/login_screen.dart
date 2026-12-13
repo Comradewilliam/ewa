@@ -7,8 +7,7 @@ import '../../../shared/widgets/widgets.dart';
 import '../domain/auth_state.dart';
 import 'auth_controller.dart';
 
-/// Login UI modeled on the eWarrant website while keeping live auth disabled
-/// in the Task 005 foundation phase.
+/// Login screen connected to the documented `POST /api/v1/auth/login` contract.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -165,58 +164,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 16),
                   EwCard(
-                    backgroundColor: AppColors.secondaryGoldSoft,
-                    borderColor: AppColors.secondaryGoldDark,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                    child: Row(
                       children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.science_outlined,
-                              color: AppColors.primaryNavyDark,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Foundation Preview (Mock Shell Only)',
-                                style: textTheme.titleMedium?.copyWith(
-                                  color: AppColors.primaryNavyDark,
-                                ),
-                              ),
-                            ),
-                          ],
+                        const Icon(
+                          Icons.verified_user_outlined,
+                          color: AppColors.primaryNavy,
+                          size: 20,
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Live API calls are disabled. Preview role shells with clearly labelled mock data:',
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: AppColors.textPrimary,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Role routing, store scope, and permissions are loaded directly from the eWarrant server after sign in.',
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        EwPrimaryButton(
-                          label: 'Preview Business Owner Shell',
-                          useSecondaryAccent: true,
-                          icon: Icons.storefront_outlined,
-                          onPressed: authState.isLoading
-                              ? null
-                              : () => ref
-                                  .read(authControllerProvider.notifier)
-                                  .enterMockShell(
-                                    FoundationUserRole.businessOwner,
-                                  ),
-                        ),
-                        const SizedBox(height: 8),
-                        EwSecondaryButton(
-                          label: 'Preview Cashier Shell',
-                          icon: Icons.badge_outlined,
-                          onPressed: authState.isLoading
-                              ? null
-                              : () => ref
-                                  .read(authControllerProvider.notifier)
-                                  .enterMockShell(FoundationUserRole.cashier),
                         ),
                       ],
                     ),
