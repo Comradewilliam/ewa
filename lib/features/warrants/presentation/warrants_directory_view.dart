@@ -5,8 +5,10 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/network/endpoint_policy.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../authentication/presentation/auth_controller.dart';
 import '../../web_session/presentation/web_session_providers.dart';
 import '../domain/warrant_models.dart';
+import 'create_warrant_screen.dart';
 import 'warrants_controller.dart';
 
 /// Searchable, paginated read-only Warrants directory (`GET /api/v1/warrants`).
@@ -110,69 +112,98 @@ class _WarrantsDirectoryViewState extends ConsumerState<WarrantsDirectoryView> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(warrantsDirectoryProvider);
+    final permissions = ref.watch(
+      authControllerProvider.select(
+        (auth) => auth.context?.permissions ?? const <String>[],
+      ),
+    );
+    final canCreateWarrant =
+        !widget.isCashier || permissions.contains('create_warrant');
     final textTheme = Theme.of(context).textTheme;
 
-    return Column(
+    return Stack(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => _submitSearch(),
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: 'Search customer, phone, product, or serial...',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            tooltip: 'Clear search',
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: _clearSearch,
-                          )
-                        : null,
-                    isDense: true,
+        Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => _submitSearch(),
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        hintText:
+                            'Search customer, phone, product, or serial...',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _searchController.text.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Clear search',
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: _clearSearch,
+                              )
+                            : null,
+                        isDense: true,
+                      ),
+                    ),
                   ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    tooltip: 'Search warrants',
+                    onPressed: state.isLoading ? null : _submitSearch,
+                    icon: const Icon(Icons.search_rounded),
+                  ),
+                ],
+              ),
+            ),
+            if (state.pagination != null && state.items.isNotEmpty)
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Row(
+                  children: [
+                    Text(
+                      'Showing ${state.items.length} of ${state.pagination!.total} warrants',
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      'Page ${state.pagination!.page}/${state.pagination!.totalPages == 0 ? 1 : state.pagination!.totalPages}',
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                tooltip: 'Search warrants',
-                onPressed: state.isLoading ? null : _submitSearch,
-                icon: const Icon(Icons.search_rounded),
-              ),
-            ],
-          ),
+            Expanded(
+              child: _buildBody(context, state),
+            ),
+          ],
         ),
-        if (state.pagination != null && state.items.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Row(
-              children: [
-                Text(
-                  'Showing ${state.items.length} of ${state.pagination!.total} warrants',
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: AppColors.textSecondary,
-                    fontSize: 12,
+        if (canCreateWarrant)
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: FloatingActionButton.extended(
+              onPressed: () {
+                Navigator.of(context).push<bool>(
+                  MaterialPageRoute<bool>(
+                    builder: (_) => const CreateWarrantScreen(),
                   ),
-                ),
-                const Spacer(),
-                Text(
-                  'Page ${state.pagination!.page}/${state.pagination!.totalPages == 0 ? 1 : state.pagination!.totalPages}',
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: AppColors.textSecondary,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
+                );
+              },
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Issue Warrant'),
             ),
           ),
-        Expanded(
-          child: _buildBody(context, state),
-        ),
       ],
     );
   }

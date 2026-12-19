@@ -477,6 +477,61 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Switches the active store context via `PUT /api/v1/context/store` and
+  /// refreshes `GET /context` authoritatively so all store-scoped providers
+  /// automatically re-fetch for the new store scope.
+  ///
+  /// Single-location guard: returns immediately without calling the API when
+  /// the account has `<= 1` allowed stores.
+  Future<UserContext?> switchActiveStore({
+    int? storeId,
+    bool allStores = false,
+  }) async {
+    if (!state.isAuthenticated) return null;
+    final currentStores = state.context?.stores ?? const <StoreSummary>[];
+    if (currentStores.length <= 1) {
+      return state.context;
+    }
+
+    final refresher = ref.read(authTokenRefresherProvider);
+    final repository = ref.read(authRepositoryProvider);
+    final opEpoch = _controllerOperationEpoch;
+    final startGeneration = refresher.sessionGeneration;
+
+    await repository.updateActiveStore(
+      storeId: storeId,
+      allStores: allStores,
+    );
+
+    if (_controllerOperationEpoch != opEpoch ||
+        refresher.sessionGeneration != startGeneration) {
+      return null;
+    }
+
+    final refreshed = await repository.fetchContext();
+    if (_controllerOperationEpoch != opEpoch ||
+        refresher.sessionGeneration != startGeneration) {
+      return null;
+    }
+
+    final role = _resolveRole(refreshed) ?? state.role;
+    if (role == null) {
+      refresher.invalidateSession();
+      state = const AuthState.error(
+        'Updated context is missing a recognized user role mapping.',
+        failureKind: AuthFailureKind.configuration,
+      );
+      return null;
+    }
+
+    state = AuthState.authenticated(
+      role: role,
+      context: refreshed,
+      isMockSession: state.isMockSession,
+    );
+    return refreshed;
+  }
+
   static String _formatValidationMessage(ValidationException error) {
     if (error.fields.isEmpty) return error.message;
     final details = error.fields.entries

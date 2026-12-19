@@ -8,6 +8,7 @@ import '../../authentication/domain/auth_models.dart';
 import '../../authentication/domain/auth_state.dart';
 import '../../credits/domain/credit_models.dart';
 import '../../credits/presentation/credits_providers.dart';
+import '../../customers/presentation/customers_directory_view.dart';
 import '../domain/dashboard_models.dart';
 import 'authenticated_context_summary.dart';
 import 'dashboard_providers.dart';
@@ -200,6 +201,52 @@ class OwnerHomeView extends ConsumerWidget {
             data: (credits) => _CreditBalancesSection(
               credits: credits,
               formatNumber: _formatNumber,
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Quick Native Customers Directory Entry for Owners
+          EwCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const OwnerCustomersScreen(),
+                ),
+              );
+            },
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.people_outline_rounded,
+                  color: AppColors.primaryNavy,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Customers Directory',
+                        style: textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        'Browse and search customers natively',
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: AppColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textSecondary,
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),

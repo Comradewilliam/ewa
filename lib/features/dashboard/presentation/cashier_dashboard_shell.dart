@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../shared/widgets/widgets.dart';
 import '../../authentication/presentation/auth_controller.dart';
+import '../../customers/presentation/customers_directory_view.dart';
+import '../../stores/presentation/store_switcher_sheet.dart';
 import '../../warrants/presentation/warrants_directory_view.dart';
 import 'cashier_home_view.dart';
 
@@ -51,6 +52,10 @@ class _CashierDashboardShellState extends ConsumerState<CashierDashboardShell> {
           ],
         ),
         actions: [
+          StoreSwitcherButton(
+            authState: authState,
+            allowAllStores: false,
+          ),
           IconButton(
             tooltip: 'Logout',
             icon: const Icon(Icons.logout_rounded),
@@ -64,12 +69,7 @@ class _CashierDashboardShellState extends ConsumerState<CashierDashboardShell> {
         child: switch (_selectedIndex) {
           0 => CashierHomeView(authState: authState),
           1 => const WarrantsDirectoryView(isCashier: true),
-          _ => const EwEmptyStateView(
-              title: 'Branch Customers (Pending Next Task)',
-              message:
-                  'Role-scoped business modules are enforced by backend permissions and follow in subsequent milestones.',
-              icon: Icons.lock_outline_rounded,
-            ),
+          _ => const CustomersDirectoryView(isCashier: true),
         },
       ),
       bottomNavigationBar: NavigationBar(

@@ -12,6 +12,7 @@ import 'package:ewarrant_mobile/features/dashboard/presentation/cashier_dashboar
 import 'package:ewarrant_mobile/features/dashboard/presentation/dashboard_providers.dart';
 import 'package:ewarrant_mobile/features/dashboard/presentation/owner_dashboard_shell.dart';
 import 'package:ewarrant_mobile/features/warrants/data/warrant_repository.dart';
+import 'package:ewarrant_mobile/features/warrants/domain/warrant_form_models.dart';
 import 'package:ewarrant_mobile/features/warrants/domain/warrant_models.dart';
 import 'package:ewarrant_mobile/features/warrants/presentation/warrants_controller.dart';
 import 'package:ewarrant_mobile/shared/models/api_envelopes.dart';
@@ -65,6 +66,32 @@ class _FakeWarrantRepository implements WarrantRepository {
     String? cursor,
   }) =>
       onList(page: page, perPage: perPage, search: search, storeId: storeId);
+
+  @override
+  Future<WarrantFormOptions> fetchFormOptions({int? storeId}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<CustomerSuggestion>> suggestCustomers({
+    required String search,
+    int? storeId,
+  }) async =>
+      const <CustomerSuggestion>[];
+
+  @override
+  Future<List<ProductSuggestion>> suggestProducts({
+    required String search,
+    bool stockOnly = false,
+    int? storeId,
+  }) async =>
+      const <ProductSuggestion>[];
+
+  @override
+  Future<CreatedWarrantResult> createWarrant(
+    CreateWarrantRequest request, {
+    required String idempotencyKey,
+  }) =>
+      throw UnimplementedError();
 }
 
 AuthState _ownerAuthState() {

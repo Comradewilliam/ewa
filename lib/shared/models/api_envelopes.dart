@@ -177,8 +177,9 @@ class PaginatedListData<T> {
 
     final rawNextCursor = json['next_cursor'];
     final parsedNextCursor =
-        rawNextCursor is String && rawNextCursor.trim().isNotEmpty
-            ? rawNextCursor.trim()
+        (rawNextCursor is String || rawNextCursor is num) &&
+                rawNextCursor.toString().trim().isNotEmpty
+            ? rawNextCursor.toString().trim()
             : null;
 
     final rawFilters = json['applied_filters'];

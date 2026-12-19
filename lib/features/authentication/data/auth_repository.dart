@@ -19,6 +19,7 @@ abstract class AuthRepository {
   Future<AuthData> login(LoginRequest request);
   Future<UserContext> fetchContext();
   Future<UserContext> fetchMe();
+  Future<UserContext> updateActiveStore({int? storeId, bool allStores = false});
   Future<void> logoutRemote(String accessToken);
 }
 
@@ -208,6 +209,40 @@ class ApiAuthRepository implements AuthRepository {
           (data) {
             if (data is! Map) {
               throw const FormatException('Missing Context data object.');
+            }
+            return UserContext.fromJson(Map<String, dynamic>.from(data));
+          },
+        );
+        return envelope.data;
+      },
+    );
+  }
+
+  @override
+  Future<UserContext> updateActiveStore({
+    int? storeId,
+    bool allStores = false,
+  }) {
+    final payload = <String, Object?>{
+      'store_id': allStores ? 'all' : storeId,
+    };
+    return apiClient.request<UserContext>(
+      '/context/store',
+      method: 'PUT',
+      data: payload,
+      parser: (raw) {
+        if (raw is! Map) {
+          throw const FormatException(
+            'Missing SuccessEnvelope map for PUT /context/store.',
+          );
+        }
+        final envelope = SuccessEnvelope.fromJson<UserContext>(
+          Map<String, dynamic>.from(raw),
+          (data) {
+            if (data is! Map) {
+              throw const FormatException(
+                'Missing Context data object in PUT /context/store response.',
+              );
             }
             return UserContext.fromJson(Map<String, dynamic>.from(data));
           },

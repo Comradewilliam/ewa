@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../authentication/presentation/auth_controller.dart';
+import '../../stores/presentation/store_switcher_sheet.dart';
 import '../../warrants/presentation/warrants_directory_view.dart';
 import '../../web_session/domain/web_session_models.dart';
 import '../../web_session/presentation/owner_module_hub_view.dart';
@@ -43,6 +44,10 @@ class _OwnerDashboardShellState extends ConsumerState<OwnerDashboardShell> {
           ],
         ),
         actions: [
+          StoreSwitcherButton(
+            authState: authState,
+            allowAllStores: true,
+          ),
           IconButton(
             tooltip: 'Logout',
             icon: const Icon(Icons.logout_rounded),
