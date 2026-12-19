@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../authentication/presentation/auth_controller.dart';
 import '../../customers/presentation/customers_directory_view.dart';
+import '../../notifications/presentation/notifications_screen.dart';
 import '../../stores/presentation/store_switcher_sheet.dart';
 import '../../warrants/presentation/warrants_directory_view.dart';
 import 'cashier_home_view.dart';
@@ -52,6 +53,17 @@ class _CashierDashboardShellState extends ConsumerState<CashierDashboardShell> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Notifications',
+            icon: const Icon(Icons.notifications_outlined),
+            onPressed: () {
+              Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => const NotificationsScreen(),
+                ),
+              );
+            },
+          ),
           StoreSwitcherButton(
             authState: authState,
             allowAllStores: false,

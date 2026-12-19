@@ -4,13 +4,20 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../credits/presentation/subscription_status_screen.dart';
 import '../../customers/presentation/customers_directory_view.dart';
 import '../../dashboard/presentation/dashboard_providers.dart';
+import '../../finance/presentation/finance_entries_screen.dart';
 import '../../inventory/presentation/create_stock_receipt_screen.dart';
+import '../../inventory/presentation/purchases_directory_screen.dart';
 import '../../inventory/presentation/stock_products_screen.dart';
 import '../../invoices/presentation/create_invoice_screen.dart';
 import '../../invoices/presentation/invoices_directory_screen.dart';
+import '../../notifications/presentation/sms_campaigns_screen.dart';
+import '../../reports/presentation/warrant_reports_screen.dart';
+import '../../sales/presentation/returns_directory_screen.dart';
 import '../../sales/presentation/sales_directory_screen.dart';
+import '../../support/presentation/support_conversations_screen.dart';
 import '../../warrants/presentation/create_warrant_screen.dart';
 import '../domain/web_session_models.dart';
 import 'web_session_providers.dart';
@@ -54,10 +61,17 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
       'customers' => const OwnerCustomersScreen(),
       'stock' => const StockProductsScreen(),
       'stock-receipts' => const CreateStockReceiptScreen(),
+      'purchases' => const PurchasesDirectoryScreen(),
       'sales' => const SalesDirectoryScreen(),
+      'returns' => const ReturnsDirectoryScreen(),
       'invoices' => const InvoicesDirectoryScreen(),
       'create-invoice' => const CreateInvoiceScreen(),
       'create-warrant' => const CreateWarrantScreen(),
+      'finance' => const FinanceEntriesScreen(),
+      'sms' => const SmsCampaignsScreen(),
+      'reports' => const WarrantReportsScreen(),
+      'subscriptions' => const SubscriptionStatusScreen(),
+      'support' => const SupportConversationsScreen(),
       _ => null,
     };
   }

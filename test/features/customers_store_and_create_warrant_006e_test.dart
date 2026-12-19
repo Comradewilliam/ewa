@@ -19,6 +19,7 @@ import 'package:ewarrant_mobile/features/authentication/domain/auth_state.dart';
 import 'package:ewarrant_mobile/features/authentication/presentation/auth_controller.dart';
 import 'package:ewarrant_mobile/features/credits/data/credits_repository.dart';
 import 'package:ewarrant_mobile/features/credits/domain/credit_models.dart';
+import 'package:ewarrant_mobile/features/credits/domain/subscription_models.dart';
 import 'package:ewarrant_mobile/features/credits/presentation/credits_providers.dart';
 import 'package:ewarrant_mobile/features/customers/data/customer_repository.dart';
 import 'package:ewarrant_mobile/features/customers/domain/customer_models.dart';
@@ -90,6 +91,10 @@ class _FakeCreditsRepository implements CreditsRepository {
   @override
   Future<CreditBalancesData> fetchBalances() async =>
       const CreditBalancesData(sms: 10, warrant: 5, whatsapp: 2);
+
+  @override
+  Future<SubscriptionStatusData> fetchSubscriptionStatus() async =>
+      const SubscriptionStatusData(active: false);
 }
 
 class _FakeCustomerRepository implements CustomerRepository {
