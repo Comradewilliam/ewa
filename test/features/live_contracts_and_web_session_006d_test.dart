@@ -625,7 +625,7 @@ void main() {
 
         await tester.enterText(find.byType(TextField), 'Customers');
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Customers Directory'));
+        await tester.tap(find.byTooltip('Open in Web Portal').first);
         await tester.pumpAndSettle();
         expect(launchedCalls, contains(('customers', null)));
 

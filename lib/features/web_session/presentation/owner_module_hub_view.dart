@@ -4,7 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../customers/presentation/customers_directory_view.dart';
 import '../../dashboard/presentation/dashboard_providers.dart';
+import '../../inventory/presentation/create_stock_receipt_screen.dart';
+import '../../inventory/presentation/stock_products_screen.dart';
+import '../../invoices/presentation/create_invoice_screen.dart';
+import '../../invoices/presentation/invoices_directory_screen.dart';
+import '../../sales/presentation/sales_directory_screen.dart';
+import '../../warrants/presentation/create_warrant_screen.dart';
 import '../domain/web_session_models.dart';
 import 'web_session_providers.dart';
 
@@ -42,7 +49,31 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
     super.dispose();
   }
 
+  static Widget? _buildNativeScreenForModule(String moduleKey) {
+    return switch (moduleKey) {
+      'customers' => const OwnerCustomersScreen(),
+      'stock' => const StockProductsScreen(),
+      'stock-receipts' => const CreateStockReceiptScreen(),
+      'sales' => const SalesDirectoryScreen(),
+      'invoices' => const InvoicesDirectoryScreen(),
+      'create-invoice' => const CreateInvoiceScreen(),
+      'create-warrant' => const CreateWarrantScreen(),
+      _ => null,
+    };
+  }
+
   Future<void> _handleModuleTap(WebSessionModuleDescriptor module) async {
+    final nativeScreen = _buildNativeScreenForModule(module.key);
+    if (nativeScreen != null) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (_) => nativeScreen),
+      );
+      return;
+    }
+    await _handleWebPortalTap(module);
+  }
+
+  Future<void> _handleWebPortalTap(WebSessionModuleDescriptor module) async {
     if (_launchingModuleKey != null) return;
 
     if (module.isBillingSensitive) {
@@ -218,16 +249,24 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
                         ),
                       ),
                       ...entry.value.map(
-                        (module) => Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: _ModuleTile(
-                            module: module,
-                            isStockLocked:
-                                stockLocked && module.requiresStockAccess,
-                            isLaunching: _launchingModuleKey == module.key,
-                            onTap: () => _handleModuleTap(module),
-                          ),
-                        ),
+                        (module) {
+                          final isNative =
+                              _buildNativeScreenForModule(module.key) != null;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _ModuleTile(
+                              module: module,
+                              isNative: isNative,
+                              isStockLocked:
+                                  stockLocked && module.requiresStockAccess,
+                              isLaunching: _launchingModuleKey == module.key,
+                              onTap: () => _handleModuleTap(module),
+                              onOpenWebPortal: isNative
+                                  ? () => _handleWebPortalTap(module)
+                                  : null,
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ],
@@ -241,15 +280,19 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
 class _ModuleTile extends StatelessWidget {
   const _ModuleTile({
     required this.module,
+    required this.isNative,
     required this.isStockLocked,
     required this.isLaunching,
     required this.onTap,
+    this.onOpenWebPortal,
   });
 
   final WebSessionModuleDescriptor module;
+  final bool isNative;
   final bool isStockLocked;
   final bool isLaunching;
   final VoidCallback onTap;
+  final VoidCallback? onOpenWebPortal;
 
   @override
   Widget build(BuildContext context) {
@@ -274,6 +317,25 @@ class _ModuleTile extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (isNative)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.successSoft,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          'NATIVE',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: AppColors.success,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
                     if (isStockLocked)
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -325,14 +387,29 @@ class _ModuleTile extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           if (isLaunching)
             const SizedBox(
               width: 20,
               height: 20,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          else
+          else if (onOpenWebPortal != null) ...[
+            IconButton(
+              tooltip: 'Open in Web Portal',
+              icon: const Icon(
+                Icons.open_in_new_rounded,
+                size: 18,
+                color: AppColors.primaryNavy,
+              ),
+              onPressed: onOpenWebPortal,
+            ),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppColors.textSecondary,
+            ),
+          ] else
             const Icon(
               Icons.open_in_new_rounded,
               size: 18,

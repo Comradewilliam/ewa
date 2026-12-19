@@ -146,6 +146,7 @@ class _CreateWarrantScreenState extends ConsumerState<CreateWarrantScreen> {
     required bool whatsappEnabled,
   }) {
     final lower = raw.trim().toLowerCase();
+    if (lower == 'sms_whatsapp' && whatsappEnabled) return 'sms_whatsapp';
     if (lower == 'whatsapp' && whatsappEnabled) return 'whatsapp';
     if (lower == 'none') return 'none';
     return 'sms';
@@ -249,6 +250,9 @@ class _CreateWarrantScreenState extends ConsumerState<CreateWarrantScreen> {
       if (_activeProductRowIndex == index) {
         _activeProductRowIndex = null;
         _productSuggestions = const <ProductSuggestion>[];
+      } else if (_activeProductRowIndex != null &&
+          _activeProductRowIndex! > index) {
+        _activeProductRowIndex = _activeProductRowIndex! - 1;
       }
     });
   }
@@ -680,7 +684,7 @@ class _CreateWarrantScreenState extends ConsumerState<CreateWarrantScreen> {
                               setState(() => _notificationMode = 'sms');
                             },
                     ),
-                    if (options.whatsappEnabled)
+                    if (options.whatsappEnabled) ...[
                       ChoiceChip(
                         label: const Text('WhatsApp'),
                         selected: _notificationMode == 'whatsapp',
@@ -691,6 +695,19 @@ class _CreateWarrantScreenState extends ConsumerState<CreateWarrantScreen> {
                                 setState(() => _notificationMode = 'whatsapp');
                               },
                       ),
+                      ChoiceChip(
+                        label: const Text('SMS + WhatsApp'),
+                        selected: _notificationMode == 'sms_whatsapp',
+                        onSelected: _isSubmitting
+                            ? null
+                            : (_) {
+                                _markFormEdited();
+                                setState(
+                                  () => _notificationMode = 'sms_whatsapp',
+                                );
+                              },
+                      ),
+                    ],
                     ChoiceChip(
                       label: const Text('None'),
                       selected: _notificationMode == 'none',
