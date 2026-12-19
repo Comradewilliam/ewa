@@ -36,6 +36,7 @@ class WarrantSummary {
     'id',
     'uuid',
     'warrant_uuid',
+    'number',
     'hash_code',
     'short_code',
     'code',
@@ -91,15 +92,11 @@ class WarrantSummary {
   }
 
   /// Returns a copy with all owner-only cost/buying-price/profit keys stripped
-  /// from [extra] for strict Cashier view safety.
+  /// recursively from [extra] (including nested Maps and Lists) for strict
+  /// Cashier view safety.
   WarrantSummary redactedForCashier() {
     if (extra.isEmpty) return this;
-    final sanitizedExtra = <String, Object?>{};
-    for (final entry in extra.entries) {
-      if (!cashierSensitiveKeys.contains(entry.key.toLowerCase())) {
-        sanitizedExtra[entry.key] = entry.value;
-      }
-    }
+    final sanitizedExtra = _sanitizeMap(extra);
     return WarrantSummary(
       id: id,
       uuid: uuid,
@@ -116,6 +113,30 @@ class WarrantSummary {
       expiresAtRaw: expiresAtRaw,
       extra: Map<String, Object?>.unmodifiable(sanitizedExtra),
     );
+  }
+
+  static Map<String, Object?> _sanitizeMap(Map<Object?, Object?> input) {
+    final sanitized = <String, Object?>{};
+    for (final entry in input.entries) {
+      final key = entry.key.toString();
+      if (cashierSensitiveKeys.contains(key.toLowerCase())) {
+        continue;
+      }
+      sanitized[key] = _sanitizeValue(entry.value);
+    }
+    return sanitized;
+  }
+
+  static Object? _sanitizeValue(Object? value) {
+    if (value is Map) {
+      return Map<String, Object?>.unmodifiable(_sanitizeMap(value));
+    }
+    if (value is List) {
+      return List<Object?>.unmodifiable(
+        value.map(_sanitizeValue),
+      );
+    }
+    return value;
   }
 
   factory WarrantSummary.fromJson(Map<String, dynamic> json) {
@@ -151,6 +172,7 @@ class WarrantSummary {
         json['warrant_uuid'],
       ]),
       warrantHashCode: _firstNonEmptyString(<Object?>[
+        json['number'],
         json['hash_code'],
         json['short_code'],
         json['code'],

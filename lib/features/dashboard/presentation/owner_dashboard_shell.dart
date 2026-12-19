@@ -1,13 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../shared/widgets/widgets.dart';
 import '../../authentication/presentation/auth_controller.dart';
 import '../../warrants/presentation/warrants_directory_view.dart';
+import '../../web_session/domain/web_session_models.dart';
+import '../../web_session/presentation/owner_module_hub_view.dart';
 import 'owner_home_view.dart';
 
-/// Business Owner dashboard shell showing authenticated backend `Context`
-/// (stores, permissions, business/account info) with deferred module tabs.
+/// Business Owner dashboard shell providing live Dashboard/Credits Home,
+/// read-only Warrants directory, and the 40-module Owner Hub (Operations,
+/// Messaging, Manage) backed by hardened single-use web-session handoffs.
 class OwnerDashboardShell extends ConsumerStatefulWidget {
   const OwnerDashboardShell({super.key});
 
@@ -54,9 +56,9 @@ class _OwnerDashboardShellState extends ConsumerState<OwnerDashboardShell> {
         child: switch (_selectedIndex) {
           0 => OwnerHomeView(authState: authState),
           1 => const WarrantsDirectoryView(isCashier: false),
-          _ => _DeferredSectionPlaceholder(
-              title: _tabTitle(_selectedIndex),
-            ),
+          2 => const OwnerModuleHubView(tab: WebSessionHubTab.operations),
+          3 => const OwnerModuleHubView(tab: WebSessionHubTab.messaging),
+          _ => const OwnerModuleHubView(tab: WebSessionHubTab.manage),
         },
       ),
       bottomNavigationBar: NavigationBar(
@@ -91,31 +93,6 @@ class _OwnerDashboardShellState extends ConsumerState<OwnerDashboardShell> {
           ),
         ],
       ),
-    );
-  }
-
-  String _tabTitle(int index) {
-    return switch (index) {
-      2 => 'Operations Hub (Pending Next Task)',
-      3 => 'Messaging Hub (Pending Next Task)',
-      4 => 'Manage & Settings (Pending Next Task)',
-      _ => 'Owner Dashboard',
-    };
-  }
-}
-
-class _DeferredSectionPlaceholder extends StatelessWidget {
-  const _DeferredSectionPlaceholder({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return EwEmptyStateView(
-      title: title,
-      message:
-          'Task 006A covers production authentication, /me, /context, session restoration, and logout. Business feature modules follow in subsequent tasks.',
-      icon: Icons.layers_outlined,
     );
   }
 }

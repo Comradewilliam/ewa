@@ -9,6 +9,7 @@ abstract class WarrantRepository {
     int perPage = 20,
     String? search,
     int? storeId,
+    String? cursor,
   });
 }
 
@@ -25,10 +26,15 @@ class ApiWarrantRepository implements WarrantRepository {
     int perPage = 20,
     String? search,
     int? storeId,
+    String? cursor,
   }) {
     final cleanSearch = search?.trim();
+    final cleanCursor = cursor?.trim();
     final queryParameters = <String, dynamic>{
-      'page': page,
+      if (cleanCursor != null && cleanCursor.isNotEmpty)
+        'cursor': cleanCursor
+      else
+        'page': page,
       'per_page': perPage,
       if (cleanSearch != null && cleanSearch.isNotEmpty) 'search': cleanSearch,
       'store_id': ?storeId,
@@ -55,6 +61,8 @@ class ApiWarrantRepository implements WarrantRepository {
             return PaginatedListData.fromJson<WarrantSummary>(
               Map<String, dynamic>.from(data),
               WarrantSummary.fromJson,
+              requestedPage: page,
+              requestedPerPage: perPage,
             );
           },
         );

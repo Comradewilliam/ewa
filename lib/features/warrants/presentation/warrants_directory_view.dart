@@ -1,8 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/endpoint_policy.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../web_session/presentation/web_session_providers.dart';
 import '../domain/warrant_models.dart';
 import 'warrants_controller.dart';
 
@@ -25,15 +28,66 @@ class WarrantsDirectoryView extends ConsumerStatefulWidget {
 }
 
 class _WarrantsDirectoryViewState extends ConsumerState<WarrantsDirectoryView> {
-  final TextEditingController _searchController = TextEditingController();
+  late final TextEditingController _searchController;
+  String? _openingWarrantUuid;
 
   @override
   void initState() {
     super.initState();
+    _searchController = TextEditingController(
+      text: ref.read(warrantsDirectoryProvider).searchQuery,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(warrantsDirectoryProvider.notifier).loadInitial();
     });
+  }
+
+  Future<void> _openWarrantInWebPortal(WarrantSummary warrant) async {
+    if (widget.isCashier) return;
+    final uuid = warrant.uuid?.trim();
+    if (uuid == null || !EndpointPolicy.isValidUuid(uuid)) return;
+    if (_openingWarrantUuid != null) return;
+
+    setState(() => _openingWarrantUuid = uuid);
+    try {
+      await ref.read(webSessionHandoffServiceProvider).openModule(
+            module: 'view-warrant',
+            resource: uuid,
+          );
+    } on AppException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(error.message),
+            action: SnackBarAction(
+              label: 'Retry',
+              onPressed: () => _openWarrantInWebPortal(warrant),
+            ),
+          ),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Unable to open warrant in web portal. Please try again.',
+            ),
+            action: SnackBarAction(
+              label: 'Retry',
+              onPressed: () => _openWarrantInWebPortal(warrant),
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _openingWarrantUuid = null);
+      }
+    }
   }
 
   @override
@@ -182,9 +236,18 @@ class _WarrantsDirectoryViewState extends ConsumerState<WarrantsDirectoryView> {
         separatorBuilder: (_, _) => const SizedBox(height: 10),
         itemBuilder: (context, index) {
           if (index < state.items.length) {
+            final warrant = state.items[index];
+            final canOpenInPortal = !widget.isCashier &&
+                warrant.uuid != null &&
+                EndpointPolicy.isValidUuid(warrant.uuid);
             return _WarrantCard(
-              warrant: state.items[index],
+              warrant: warrant,
               isCashier: widget.isCashier,
+              isOpeningPortal:
+                  canOpenInPortal && _openingWarrantUuid == warrant.uuid,
+              onOpenInPortal: canOpenInPortal
+                  ? () => _openWarrantInWebPortal(warrant)
+                  : null,
             );
           }
 
@@ -243,10 +306,14 @@ class _WarrantCard extends StatelessWidget {
   const _WarrantCard({
     required this.warrant,
     required this.isCashier,
+    this.isOpeningPortal = false,
+    this.onOpenInPortal,
   });
 
   final WarrantSummary warrant;
   final bool isCashier;
+  final bool isOpeningPortal;
+  final VoidCallback? onOpenInPortal;
 
   static String _formatAmount(double amount) {
     final rounded = amount.truncateToDouble() == amount
@@ -302,6 +369,7 @@ class _WarrantCard extends StatelessWidget {
 
     return EwCard(
       padding: const EdgeInsets.all(14),
+      onTap: isOpeningPortal ? null : onOpenInPortal,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -408,6 +476,23 @@ class _WarrantCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (!isCashier && onOpenInPortal != null) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: isOpeningPortal ? null : onOpenInPortal,
+                icon: isOpeningPortal
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.open_in_new_rounded, size: 16),
+                label: const Text('View / Export in Web Portal'),
+              ),
+            ),
+          ],
         ],
       ),
     );

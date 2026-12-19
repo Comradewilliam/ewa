@@ -139,21 +139,33 @@ class PaginationMeta {
   }
 }
 
-/// Documented `ListData` schema: `{ items: [...], pagination: {...} }`.
+/// Unified list envelope supporting both:
+/// 1. Verified live `/api/v1` contract: `{ records: [...], total, next_cursor, applied_filters }`
+/// 2. OpenAPI fallback contract: `{ items: [...], pagination: {...} }`
 class PaginatedListData<T> {
   const PaginatedListData({
     required this.items,
     required this.pagination,
+    this.nextCursor,
+    this.appliedFilters = const <String, Object?>{},
   });
 
   final List<T> items;
   final PaginationMeta pagination;
+  final String? nextCursor;
+  final Map<String, Object?> appliedFilters;
+
+  bool get hasMore =>
+      (nextCursor != null && nextCursor!.trim().isNotEmpty) ||
+      pagination.page < pagination.totalPages;
 
   static PaginatedListData<T> fromJson<T>(
     Map<String, dynamic> json,
-    T Function(Map<String, dynamic> itemJson) itemParser,
-  ) {
-    final rawItems = json['items'];
+    T Function(Map<String, dynamic> itemJson) itemParser, {
+    int requestedPage = 1,
+    int requestedPerPage = 20,
+  }) {
+    final rawItems = json.containsKey('records') ? json['records'] : json['items'];
     final parsedItems = <T>[];
     if (rawItems is List) {
       for (final rawItem in rawItems) {
@@ -163,15 +175,54 @@ class PaginatedListData<T> {
       }
     }
 
+    final rawNextCursor = json['next_cursor'];
+    final parsedNextCursor =
+        rawNextCursor is String && rawNextCursor.trim().isNotEmpty
+            ? rawNextCursor.trim()
+            : null;
+
+    final rawFilters = json['applied_filters'];
+    final parsedFilters = rawFilters is Map
+        ? Map<String, Object?>.unmodifiable(Map<String, Object?>.from(rawFilters))
+        : const <String, Object?>{};
+
+    final PaginationMeta pagination;
     final rawPagination = json['pagination'];
-    final paginationMap = rawPagination is Map
-        ? Map<String, dynamic>.from(rawPagination)
-        : <String, dynamic>{};
+    if (rawPagination is Map) {
+      pagination = PaginationMeta.fromJson(
+        Map<String, dynamic>.from(rawPagination),
+      );
+    } else {
+      final total = _asInt(json['total'], fallback: parsedItems.length);
+      final perPage = requestedPerPage > 0
+          ? requestedPerPage
+          : (parsedItems.isEmpty ? 20 : parsedItems.length);
+      final computedPages =
+          total <= 0 ? 0 : ((total + perPage - 1) ~/ perPage);
+      final totalPages =
+          parsedNextCursor != null && computedPages <= requestedPage
+              ? requestedPage + 1
+              : computedPages;
+      pagination = PaginationMeta(
+        page: requestedPage,
+        perPage: perPage,
+        total: total,
+        totalPages: totalPages,
+      );
+    }
 
     return PaginatedListData<T>(
       items: parsedItems,
-      pagination: PaginationMeta.fromJson(paginationMap),
+      pagination: pagination,
+      nextCursor: parsedNextCursor,
+      appliedFilters: parsedFilters,
     );
+  }
+
+  static int _asInt(Object? value, {required int fallback}) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? fallback;
   }
 }
 

@@ -23,6 +23,8 @@ final dashboardDataProvider =
       (state) => (
         isAuthenticated: state.isAuthenticated,
         activeStoreId: state.context?.activeStoreId,
+        userId: state.context?.user['id'],
+        businessId: state.context?.business['id'],
       ),
     ),
   );

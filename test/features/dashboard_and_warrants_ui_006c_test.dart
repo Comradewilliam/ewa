@@ -62,6 +62,7 @@ class _FakeWarrantRepository implements WarrantRepository {
     int perPage = 20,
     String? search,
     int? storeId,
+    String? cursor,
   }) =>
       onList(page: page, perPage: perPage, search: search, storeId: storeId);
 }

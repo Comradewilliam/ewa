@@ -19,6 +19,7 @@ class WarrantsDirectoryState {
   const WarrantsDirectoryState({
     this.items = const <WarrantSummary>[],
     this.pagination,
+    this.nextCursor,
     this.searchQuery = '',
     this.isLoading = false,
     this.isLoadingMore = false,
@@ -29,6 +30,7 @@ class WarrantsDirectoryState {
 
   final List<WarrantSummary> items;
   final PaginationMeta? pagination;
+  final String? nextCursor;
   final String searchQuery;
   final bool isLoading;
   final bool isLoadingMore;
@@ -36,16 +38,18 @@ class WarrantsDirectoryState {
   final AppException? error;
   final bool isForbidden;
 
-  bool get canLoadMore =>
-      pagination != null &&
-      pagination!.page < pagination!.totalPages &&
-      !isLoading &&
-      !isLoadingMore;
+  bool get canLoadMore {
+    if (isLoading || isLoadingMore) return false;
+    if (nextCursor != null && nextCursor!.trim().isNotEmpty) return true;
+    return pagination != null && pagination!.page < pagination!.totalPages;
+  }
 
   WarrantsDirectoryState copyWith({
     List<WarrantSummary>? items,
     PaginationMeta? pagination,
     bool clearPagination = false,
+    String? nextCursor,
+    bool clearNextCursor = false,
     String? searchQuery,
     bool? isLoading,
     bool? isLoadingMore,
@@ -57,6 +61,7 @@ class WarrantsDirectoryState {
     return WarrantsDirectoryState(
       items: items ?? this.items,
       pagination: clearPagination ? null : (pagination ?? this.pagination),
+      nextCursor: clearNextCursor ? null : (nextCursor ?? this.nextCursor),
       searchQuery: searchQuery ?? this.searchQuery,
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
@@ -85,6 +90,8 @@ class WarrantsDirectoryController extends Notifier<WarrantsDirectoryState> {
           isAuthenticated: s.isAuthenticated,
           activeStoreId: s.context?.activeStoreId,
           role: s.role,
+          userId: s.context?.user['id'],
+          businessId: s.context?.business['id'],
         ),
       ),
     );
@@ -112,13 +119,19 @@ class WarrantsDirectoryController extends Notifier<WarrantsDirectoryState> {
   Future<void> loadNextPage() async {
     if (!state.canLoadMore) return;
     final nextPage = (state.pagination?.page ?? 1) + 1;
-    await _fetchPage(page: nextPage, search: state.searchQuery, append: true);
+    await _fetchPage(
+      page: nextPage,
+      search: state.searchQuery,
+      cursor: state.nextCursor,
+      append: true,
+    );
   }
 
   Future<void> _fetchPage({
     required int page,
     required String search,
     required bool append,
+    String? cursor,
   }) async {
     final authState = ref.read(authControllerProvider);
     if (!authState.isAuthenticated) {
@@ -153,6 +166,7 @@ class WarrantsDirectoryController extends Notifier<WarrantsDirectoryState> {
         perPage: defaultPerPage,
         search: search,
         storeId: storeId,
+        cursor: cursor,
       );
       if (_requestEpoch != epoch) return;
 
@@ -169,6 +183,8 @@ class WarrantsDirectoryController extends Notifier<WarrantsDirectoryState> {
       state = state.copyWith(
         items: combined,
         pagination: result.pagination,
+        nextCursor: result.nextCursor,
+        clearNextCursor: result.nextCursor == null,
         isLoading: false,
         isLoadingMore: false,
         hasLoaded: true,
@@ -181,6 +197,7 @@ class WarrantsDirectoryController extends Notifier<WarrantsDirectoryState> {
       state = state.copyWith(
         items: append ? state.items : const <WarrantSummary>[],
         clearPagination: !append,
+        clearNextCursor: !append,
         isLoading: false,
         isLoadingMore: false,
         hasLoaded: true,

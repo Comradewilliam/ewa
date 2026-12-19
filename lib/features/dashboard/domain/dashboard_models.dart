@@ -34,8 +34,8 @@ class DashboardData {
   factory DashboardData.fromJson(Map<String, dynamic> json) {
     return DashboardData(
       warrantCount: _requireInt(json, 'warrant_count'),
-      totalSales: _requireDouble(json, 'total_sales'),
-      stockValue: _requireDouble(json, 'stock_value'),
+      totalSales: _parseOptionalDouble(json, 'total_sales'),
+      stockValue: _parseOptionalDouble(json, 'stock_value'),
       smsCredits: _requireDouble(json, 'sms_credits'),
       documentCredits: _requireDouble(json, 'document_credits'),
       whatsappCredits: _requireDouble(json, 'whatsapp_credits'),
@@ -58,6 +58,13 @@ class DashboardData {
       if (parsed != null) return parsed;
     }
     throw FormatException('Invalid integer value for Dashboard.$key');
+  }
+
+  static double _parseOptionalDouble(Map<String, dynamic> json, String key) {
+    if (!json.containsKey(key) || json[key] == null) {
+      return 0.0;
+    }
+    return _requireDouble(json, key);
   }
 
   static double _requireDouble(Map<String, dynamic> json, String key) {
