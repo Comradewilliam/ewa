@@ -3,7 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/widgets/widgets.dart';
 import '../../authentication/presentation/auth_controller.dart';
-import 'authenticated_context_summary.dart';
+import '../../warrants/presentation/warrants_directory_view.dart';
+import 'cashier_home_view.dart';
 
 /// Cashier / Employee dashboard shell scoped to backend `Context` (`stores` and
 /// `permissions[]`) while keeping restricted modules disabled.
@@ -60,16 +61,16 @@ class _CashierDashboardShellState extends ConsumerState<CashierDashboardShell> {
         ],
       ),
       body: SafeArea(
-        child: _selectedIndex == 0
-            ? AuthenticatedContextSummary(authState: authState)
-            : EwEmptyStateView(
-                title: _selectedIndex == 1
-                    ? 'Branch Warrants (Pending Next Task)'
-                    : 'Branch Customers (Pending Next Task)',
-                message:
-                    'Role-scoped business modules are enforced by backend permissions and follow after authentication integration.',
-                icon: Icons.lock_outline_rounded,
-              ),
+        child: switch (_selectedIndex) {
+          0 => CashierHomeView(authState: authState),
+          1 => const WarrantsDirectoryView(isCashier: true),
+          _ => const EwEmptyStateView(
+              title: 'Branch Customers (Pending Next Task)',
+              message:
+                  'Role-scoped business modules are enforced by backend permissions and follow in subsequent milestones.',
+              icon: Icons.lock_outline_rounded,
+            ),
+        },
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,

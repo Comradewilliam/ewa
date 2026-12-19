@@ -15,9 +15,11 @@ class AuthenticatedContextSummary extends ConsumerStatefulWidget {
   const AuthenticatedContextSummary({
     super.key,
     required this.authState,
+    this.headerChildren = const <Widget>[],
   });
 
   final AuthState authState;
+  final List<Widget> headerChildren;
 
   @override
   ConsumerState<AuthenticatedContextSummary> createState() =>
@@ -109,9 +111,8 @@ class _AuthenticatedContextSummaryState
     final stores = ctx?.stores ?? const <StoreSummary>[];
     final permissions = ctx?.permissions ?? const <String>[];
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    final children = <Widget>[
+        ...widget.headerChildren,
         EwCard(
           backgroundColor: AppColors.secondaryGoldSoft,
           borderColor: AppColors.secondaryGoldDark,
@@ -294,7 +295,12 @@ class _AuthenticatedContextSummaryState
             ),
           ),
         ],
-      ],
+      ];
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: children,
     );
   }
 }

@@ -3,7 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/widgets/widgets.dart';
 import '../../authentication/presentation/auth_controller.dart';
-import 'authenticated_context_summary.dart';
+import '../../warrants/presentation/warrants_directory_view.dart';
+import 'owner_home_view.dart';
 
 /// Business Owner dashboard shell showing authenticated backend `Context`
 /// (stores, permissions, business/account info) with deferred module tabs.
@@ -50,11 +51,13 @@ class _OwnerDashboardShellState extends ConsumerState<OwnerDashboardShell> {
         ],
       ),
       body: SafeArea(
-        child: _selectedIndex == 0
-            ? AuthenticatedContextSummary(authState: authState)
-            : _DeferredSectionPlaceholder(
-                title: _tabTitle(_selectedIndex),
-              ),
+        child: switch (_selectedIndex) {
+          0 => OwnerHomeView(authState: authState),
+          1 => const WarrantsDirectoryView(isCashier: false),
+          _ => _DeferredSectionPlaceholder(
+              title: _tabTitle(_selectedIndex),
+            ),
+        },
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
@@ -93,7 +96,6 @@ class _OwnerDashboardShellState extends ConsumerState<OwnerDashboardShell> {
 
   String _tabTitle(int index) {
     return switch (index) {
-      1 => 'Warrants (Pending Next Task)',
       2 => 'Operations Hub (Pending Next Task)',
       3 => 'Messaging Hub (Pending Next Task)',
       4 => 'Manage & Settings (Pending Next Task)',
