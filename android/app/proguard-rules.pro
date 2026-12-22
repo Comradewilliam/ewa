@@ -1,0 +1,19 @@
+# Flutter engine & wrapper classes
+-keep class io.flutter.app.** { *; }
+-keep class io.flutter.plugin.** { *; }
+-keep class io.flutter.util.** { *; }
+-keep class io.flutter.view.** { *; }
+-keep class io.flutter.** { *; }
+-keep class io.flutter.plugins.** { *; }
+-dontwarn io.flutter.embedding.**
+
+# flutter_secure_storage & Tink/Keystore crypto wrappers
+-keep class com.it_nomads.fluttersecurestorage.** { *; }
+-keep class com.google.crypto.tink.** { *; }
+-dontwarn com.google.crypto.tink.**
+-dontwarn javax.annotation.**
+
+# url_launcher & AndroidX Browser / Chrome Custom Tabs
+-keep class io.flutter.plugins.urllauncher.** { *; }
+-keep class androidx.browser.customtabs.** { *; }
+-dontwarn androidx.browser.**

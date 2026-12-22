@@ -60,3 +60,8 @@ prototypes/
 scratch/
 screenshots/
 uploads/
+
+# Android Release Signing Secrets (Never Commit)
+android/key.properties
+*.jks
+*.keystore

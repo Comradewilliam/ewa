@@ -1,0 +1,7 @@
+# Copy this file to android/key.properties (gitignored) and populate with your
+# Google Play upload keystore credentials. NEVER commit android/key.properties
+# or any .jks / .keystore file to Git.
+storePassword=REPLACE_WITH_KEYSTORE_PASSWORD
+keyPassword=REPLACE_WITH_KEY_PASSWORD
+keyAlias=upload
+storeFile=../upload-keystore.jks

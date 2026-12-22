@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/config/core_providers.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
@@ -92,6 +93,8 @@ class SubscriptionStatusScreen extends ConsumerWidget {
     final creditsAsync = ref.watch(creditBalancesProvider);
     final isOwner = ref.watch(authControllerProvider).role ==
         FoundationUserRole.businessOwner;
+    final enableExternalBillingLinks =
+        ref.watch(appConfigProvider).enableExternalBillingLinks;
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -252,45 +255,71 @@ class SubscriptionStatusScreen extends ConsumerWidget {
               ),
               if (isOwner) ...[
                 const SizedBox(height: 16),
-                EwCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Manage Packages & Credits',
-                        style: textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'External web portal options (managed outside Google Play Billing).',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textSecondary,
-                          fontSize: 12,
+                if (enableExternalBillingLinks)
+                  EwCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Manage Packages & Credits',
+                          style: textTheme.titleMedium,
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      EwSecondaryButton(
-                        label: 'Manage Subscriptions in Web Portal',
-                        onPressed: () => _openBillingPortal(
-                          context,
-                          ref,
-                          module: 'subscriptions',
-                          label: 'Credit Packages',
+                        const SizedBox(height: 4),
+                        Text(
+                          'External web portal options (managed outside Google Play Billing).',
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: AppColors.textSecondary,
+                            fontSize: 12,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      EwSecondaryButton(
-                        label: 'Open Credits History in Web Portal',
-                        onPressed: () => _openBillingPortal(
-                          context,
-                          ref,
-                          module: 'credits',
-                          label: 'Credits & History',
+                        const SizedBox(height: 12),
+                        EwSecondaryButton(
+                          label: 'Manage Subscriptions in Web Portal',
+                          onPressed: () => _openBillingPortal(
+                            context,
+                            ref,
+                            module: 'subscriptions',
+                            label: 'Credit Packages',
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 8),
+                        EwSecondaryButton(
+                          label: 'Open Credits History in Web Portal',
+                          onPressed: () => _openBillingPortal(
+                            context,
+                            ref,
+                            module: 'credits',
+                            label: 'Credits & History',
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  EwCard(
+                    backgroundColor: AppColors.surfaceVariant,
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.info_outline_rounded,
+                          size: 18,
+                          color: AppColors.primaryNavy,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Account plans and credit balances are managed via your business web portal.',
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: AppColors.textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
               ],
             ],
           ),

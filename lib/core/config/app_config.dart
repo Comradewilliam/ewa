@@ -12,6 +12,7 @@ class AppConfig {
     required this.receiveTimeout,
     required this.sendTimeout,
     required this.enableDebugLogging,
+    this.enableExternalBillingLinks = false,
   });
 
   /// Official production `/api/v1` base URL documented in `ewarrant-openapi.yaml`.
@@ -28,6 +29,14 @@ class AppConfig {
   final Duration sendTimeout;
   final bool enableDebugLogging;
 
+  /// Controls whether external web-portal billing/checkout links (`credits`,
+  /// `subscriptions`, stock unlock) are exposed in the UI.
+  ///
+  /// Defaults to `false` for Google Play Payments Policy compliance (Reader /
+  /// Companion pattern). Pass `--dart-define=ENABLE_EXTERNAL_BILLING_LINKS=true`
+  /// only for direct non-Play distribution builds.
+  final bool enableExternalBillingLinks;
+
   /// Builds configuration from compile-time `--dart-define` values.
   ///
   /// Defaults to the documented official Production `/api/v1` endpoint
@@ -42,6 +51,10 @@ class AppConfig {
     const appVariantRaw = String.fromEnvironment(
       'EWARRANT_APP_VARIANT',
       defaultValue: defaultAppVariant,
+    );
+    const enableExternalBillingLinks = bool.fromEnvironment(
+      'ENABLE_EXTERNAL_BILLING_LINKS',
+      defaultValue: false,
     );
 
     final environment = AppEnvironment.fromName(envRaw);
@@ -58,6 +71,7 @@ class AppConfig {
       receiveTimeout: const Duration(seconds: 20),
       sendTimeout: const Duration(seconds: 20),
       enableDebugLogging: environment != AppEnvironment.production,
+      enableExternalBillingLinks: enableExternalBillingLinks,
     );
   }
 

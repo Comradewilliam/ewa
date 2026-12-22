@@ -1,4 +1,4 @@
-package com.example.ewarrant_mobile
+package tz.co.ewarrant.mobile
 
 import io.flutter.embedding.android.FlutterActivity
 

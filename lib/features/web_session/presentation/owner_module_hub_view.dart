@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/config/core_providers.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
@@ -56,7 +57,10 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
     super.dispose();
   }
 
-  static Widget? _buildNativeScreenForModule(String moduleKey) {
+  static Widget? _buildNativeScreenForModule(
+    String moduleKey, {
+    required bool enableExternalBillingLinks,
+  }) {
     return switch (moduleKey) {
       'customers' => const OwnerCustomersScreen(),
       'stock' => const StockProductsScreen(),
@@ -71,24 +75,46 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
       'sms' => const SmsCampaignsScreen(),
       'reports' => const WarrantReportsScreen(),
       'subscriptions' => const SubscriptionStatusScreen(),
+      'credits' when !enableExternalBillingLinks =>
+        const SubscriptionStatusScreen(),
       'support' => const SupportConversationsScreen(),
       _ => null,
     };
   }
 
-  Future<void> _handleModuleTap(WebSessionModuleDescriptor module) async {
-    final nativeScreen = _buildNativeScreenForModule(module.key);
+  Future<void> _handleModuleTap(
+    WebSessionModuleDescriptor module, {
+    required bool enableExternalBillingLinks,
+  }) async {
+    final nativeScreen = _buildNativeScreenForModule(
+      module.key,
+      enableExternalBillingLinks: enableExternalBillingLinks,
+    );
     if (nativeScreen != null) {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(builder: (_) => nativeScreen),
       );
       return;
     }
-    await _handleWebPortalTap(module);
+    await _handleWebPortalTap(
+      module,
+      enableExternalBillingLinks: enableExternalBillingLinks,
+    );
   }
 
-  Future<void> _handleWebPortalTap(WebSessionModuleDescriptor module) async {
+  Future<void> _handleWebPortalTap(
+    WebSessionModuleDescriptor module, {
+    required bool enableExternalBillingLinks,
+  }) async {
     if (_launchingModuleKey != null) return;
+    if (module.isBillingSensitive && !enableExternalBillingLinks) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const SubscriptionStatusScreen(),
+        ),
+      );
+      return;
+    }
 
     if (module.isBillingSensitive) {
       final confirmed = await showDialog<bool>(
@@ -175,6 +201,8 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final enableExternalBillingLinks =
+        ref.watch(appConfigProvider).enableExternalBillingLinks;
     final dashboardAsync = ref.watch(dashboardDataProvider);
     final stockLocked = dashboardAsync.maybeWhen(
       data: (data) => data.isStockLocked,
@@ -264,19 +292,37 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
                       ),
                       ...entry.value.map(
                         (module) {
-                          final isNative =
-                              _buildNativeScreenForModule(module.key) != null;
+                          final isNative = _buildNativeScreenForModule(
+                                module.key,
+                                enableExternalBillingLinks:
+                                    enableExternalBillingLinks,
+                              ) !=
+                              null;
+                          final allowExternalPortalButton = isNative &&
+                              (!module.isBillingSensitive ||
+                                  enableExternalBillingLinks);
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 8),
                             child: _ModuleTile(
                               module: module,
                               isNative: isNative,
+                              showExternalBillingBadge:
+                                  module.isBillingSensitive &&
+                                      enableExternalBillingLinks,
                               isStockLocked:
                                   stockLocked && module.requiresStockAccess,
                               isLaunching: _launchingModuleKey == module.key,
-                              onTap: () => _handleModuleTap(module),
-                              onOpenWebPortal: isNative
-                                  ? () => _handleWebPortalTap(module)
+                              onTap: () => _handleModuleTap(
+                                module,
+                                enableExternalBillingLinks:
+                                    enableExternalBillingLinks,
+                              ),
+                              onOpenWebPortal: allowExternalPortalButton
+                                  ? () => _handleWebPortalTap(
+                                        module,
+                                        enableExternalBillingLinks:
+                                            enableExternalBillingLinks,
+                                      )
                                   : null,
                             ),
                           );
@@ -295,6 +341,7 @@ class _ModuleTile extends StatelessWidget {
   const _ModuleTile({
     required this.module,
     required this.isNative,
+    required this.showExternalBillingBadge,
     required this.isStockLocked,
     required this.isLaunching,
     required this.onTap,
@@ -303,6 +350,7 @@ class _ModuleTile extends StatelessWidget {
 
   final WebSessionModuleDescriptor module;
   final bool isNative;
+  final bool showExternalBillingBadge;
   final bool isStockLocked;
   final bool isLaunching;
   final VoidCallback onTap;
@@ -369,7 +417,7 @@ class _ModuleTile extends StatelessWidget {
                           ),
                         ),
                       ),
-                    if (module.isBillingSensitive)
+                    if (showExternalBillingBadge)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -423,7 +471,13 @@ class _ModuleTile extends StatelessWidget {
               size: 20,
               color: AppColors.textSecondary,
             ),
-          ] else
+          ] else if (isNative)
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppColors.textSecondary,
+            )
+          else
             const Icon(
               Icons.open_in_new_rounded,
               size: 18,

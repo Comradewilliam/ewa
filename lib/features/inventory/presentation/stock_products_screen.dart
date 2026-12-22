@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/config/core_providers.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
@@ -101,6 +102,8 @@ class _StockProductsScreenState extends ConsumerState<StockProductsScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(stockProductsProvider);
     final authState = ref.watch(authControllerProvider);
+    final enableExternalBillingLinks =
+        ref.watch(appConfigProvider).enableExternalBillingLinks;
     final isOwner = authState.role == FoundationUserRole.businessOwner;
     final permissions = authState.context?.permissions ?? const <String>[];
     final canAddStock =
@@ -151,7 +154,7 @@ class _StockProductsScreenState extends ConsumerState<StockProductsScreen> {
                           style: textTheme.bodyMedium?.copyWith(fontSize: 12),
                         ),
                       ),
-                      if (isOwner)
+                      if (isOwner && enableExternalBillingLinks)
                         TextButton(
                           onPressed: _openStockUnlockPortal,
                           child: const Text('Unlock'),

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:ewarrant_mobile/core/config/app_config.dart';
 import 'package:ewarrant_mobile/core/config/app_environment.dart';
+import 'package:ewarrant_mobile/core/config/core_providers.dart';
 import 'package:ewarrant_mobile/core/errors/app_exception.dart';
 import 'package:ewarrant_mobile/core/network/auth_token_refresher.dart';
 import 'package:ewarrant_mobile/core/network/dio_client.dart';
@@ -548,6 +549,18 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              appConfigProvider.overrideWithValue(
+                const AppConfig(
+                  environment: AppEnvironment.production,
+                  apiBaseUrl: 'https://ewarrant.co.tz/api/v1',
+                  appVariant: 'ewarrant',
+                  connectTimeout: Duration(seconds: 5),
+                  receiveTimeout: Duration(seconds: 5),
+                  sendTimeout: Duration(seconds: 5),
+                  enableDebugLogging: false,
+                  enableExternalBillingLinks: true,
+                ),
+              ),
               authControllerProvider.overrideWith(
                 () => _SeededAuthController(_ownerAuthState()),
               ),
@@ -669,6 +682,18 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              appConfigProvider.overrideWithValue(
+                const AppConfig(
+                  environment: AppEnvironment.production,
+                  apiBaseUrl: 'https://ewarrant.co.tz/api/v1',
+                  appVariant: 'ewarrant',
+                  connectTimeout: Duration(seconds: 5),
+                  receiveTimeout: Duration(seconds: 5),
+                  sendTimeout: Duration(seconds: 5),
+                  enableDebugLogging: false,
+                  enableExternalBillingLinks: true,
+                ),
+              ),
               authControllerProvider.overrideWith(
                 () => _SeededAuthController(_cashierAuthState()),
               ),
