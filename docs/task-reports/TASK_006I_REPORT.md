@@ -55,7 +55,6 @@
 - **`flutter test --no-pub`:** **`152 / 152` tests passing**
   - Updated existing auth, router, dashboard, and web-session widget tests to match the production UI and immediate `GET /context` hydration flow.
   - Added **6** new unit and widget tests in `test/features/production_ux_and_inapp_portal_006i_test.dart` covering `GET /context` post-login hydration, transient `/context` fallback, `active_store` (`int` & `Map`) parsing, `LoginScreen` auto-dismissing floating error popup, `OwnerDashboardShell` unified UI + Quick Actions + `InAppPortalScreen` routing, and `NavigationDelegate` origin pinning.
-- **`flutter build apk --release --no-pub`:**
-  - Verified R8/ProGuard rules (`android/app/proguard-rules.pro`) and `AndroidManifest.xml` (`hardwareAccelerated="true"`, `cleartextTrafficPermitted="false"`) for `webview_flutter_android: 4.14.1`.
-  - Local CLI invocation on this workstation (`hp`) reported `[!] No Android SDK found` (`flutter doctor -v`: Android SDK directory `C:\Users\hp\AppData\Local\Android\Sdk` is not installed on this workstation; only Flutter `3.50.3` Dart/test toolchain is installed locally). Run `flutter build apk --release --no-pub` on an Android-SDK-provisioned build host or after installing the Android SDK in Android Studio.
+- **Release APK Build (`flutter build apk --release --no-pub`):**
+  - **PASS** — `build/app/outputs/flutter-apk/app-release.apk` (**54.1 MB** / `56,772,959` bytes); R8 minification, resource shrinking, and `webview_flutter_android: 4.14.1` ProGuard keep rules (`android/app/proguard-rules.pro`) succeeded cleanly against Android SDK `36` / NDK `28.2.13676358`.
 - **Git Hygiene:** Untracked `devtools_options.yaml`, `.widget_preview/`, and `build/` artifacts were strictly excluded from the commit.
