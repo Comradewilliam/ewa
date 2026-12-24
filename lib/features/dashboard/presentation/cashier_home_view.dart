@@ -6,14 +6,12 @@ import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../authentication/domain/auth_models.dart';
 import '../../authentication/domain/auth_state.dart';
-import 'authenticated_context_summary.dart';
 import 'dashboard_providers.dart';
 
-/// Live read-only Branch Home tab for Cashiers.
+/// Production Branch Home tab for Cashiers.
 ///
-/// Strictly redacts/hides `stock_value` and owner-only financial totals
-/// (`total_sales`), and handles `403 Forbidden` responses cleanly without
-/// logging the cashier out.
+/// Strictly hides `stock_value` and owner-only financial totals (`total_sales`),
+/// and handles `403 Forbidden` responses cleanly without logging the cashier out.
 class CashierHomeView extends ConsumerWidget {
   const CashierHomeView({
     super.key,
@@ -22,17 +20,21 @@ class CashierHomeView extends ConsumerWidget {
 
   final AuthState authState;
 
+  static String _resolveDisplayValue(Object? raw, String fallback) {
+    final text = raw?.toString().trim() ?? '';
+    return text.isEmpty ? fallback : text;
+  }
+
   static String _resolveBranchScopeLabel(UserContext? ctx) {
     if (ctx == null) return 'Assigned Branch';
     final activeId = ctx.activeStoreId;
     for (final store in ctx.stores) {
       if (store.id == activeId) {
-        return '${store.name} (#${store.id})';
+        return store.name;
       }
     }
     if (ctx.stores.isNotEmpty) {
-      final first = ctx.stores.first;
-      return '${first.name} (#${first.id})';
+      return ctx.stores.first.name;
     }
     return 'Assigned Branch';
   }
@@ -53,17 +55,22 @@ class CashierHomeView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
     final ctx = authState.context;
-    final userName =
-        (ctx?.user['name'] ?? ctx?.user['full_name'] ?? 'Cashier').toString();
+    final roleLabel = authState.role?.displayLabel ?? 'Cashier';
+    final userName = _resolveDisplayValue(
+      ctx?.user['name'] ?? ctx?.user['full_name'],
+      roleLabel,
+    );
+    final businessName = ctx?.businessName ?? 'eWarrant';
     final branchScopeLabel = _resolveBranchScopeLabel(ctx);
     final dashboardAsync = ref.watch(dashboardDataProvider);
 
     return RefreshIndicator(
       onRefresh: () => _refresh(ref),
-      child: AuthenticatedContextSummary(
-        authState: authState,
-        headerChildren: <Widget>[
-          // Compact Branch Header
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Business & Branch Header
           EwCard(
             padding: const EdgeInsets.all(14),
             backgroundColor: AppColors.primaryNavy,
@@ -80,17 +87,42 @@ class CashierHomeView extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        userName,
-                        style: textTheme.titleMedium?.copyWith(
-                          color: AppColors.textOnPrimary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              businessName,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: AppColors.textOnPrimary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.secondaryGold,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              roleLabel,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: AppColors.primaryNavyDark,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
-                        'Scope: $branchScopeLabel',
+                        '$userName • $branchScopeLabel',
                         style: textTheme.bodyMedium?.copyWith(
                           color: Colors.white70,
                           fontSize: 12,
@@ -110,9 +142,9 @@ class CashierHomeView extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
 
-          Text('Branch Operational Metrics', style: textTheme.titleMedium),
+          Text('Branch Overview', style: textTheme.titleMedium),
           const SizedBox(height: 8),
           dashboardAsync.when(
             loading: () => const EwCard(
@@ -131,59 +163,30 @@ class CashierHomeView extends ConsumerWidget {
               retryLabel: 'Retry',
               onRetry: () => ref.invalidate(dashboardDataProvider),
             ),
-            data: (dashboard) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            data: (dashboard) => Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: EwKpiCard(
-                        title: 'Branch Warrants',
-                        value: '${dashboard.warrantCount}',
-                        subtitle: 'Store-scoped count',
-                        icon: Icons.verified_user_outlined,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: EwKpiCard(
-                        title: 'Document Credits',
-                        value: dashboard.isOutOfDocumentCredits
-                            ? '0 (Low)'
-                            : 'Available',
-                        subtitle: dashboard.isOutOfDocumentCredits
-                            ? 'Notify business owner'
-                            : 'Ready for issuance',
-                        icon: Icons.description_outlined,
-                        accentColor: dashboard.isOutOfDocumentCredits
-                            ? AppColors.warning
-                            : AppColors.success,
-                      ),
-                    ),
-                  ],
+                Expanded(
+                  child: EwKpiCard(
+                    title: 'Branch Warrants',
+                    value: '${dashboard.warrantCount}',
+                    subtitle: 'Store-scoped count',
+                    icon: Icons.verified_user_outlined,
+                  ),
                 ),
-                const SizedBox(height: 10),
-                EwCard(
-                  backgroundColor: AppColors.surfaceVariant,
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.shield_outlined,
-                        size: 18,
-                        color: AppColors.primaryNavy,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Financial totals and stock valuation are hidden on Cashier accounts.',
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: AppColors.textSecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: EwKpiCard(
+                    title: 'Document Credits',
+                    value: dashboard.isOutOfDocumentCredits
+                        ? '0 (Low)'
+                        : 'Available',
+                    subtitle: dashboard.isOutOfDocumentCredits
+                        ? 'Notify owner'
+                        : 'Ready for issuance',
+                    icon: Icons.description_outlined,
+                    accentColor: dashboard.isOutOfDocumentCredits
+                        ? AppColors.warning
+                        : AppColors.success,
                   ),
                 ),
               ],

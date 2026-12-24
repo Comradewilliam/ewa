@@ -600,7 +600,7 @@ void main() {
     );
 
     testWidgets(
-      'OwnerModuleHubView displays NATIVE badges and navigates natively to StockProductsScreen on tap',
+      'OwnerModuleHubView renders clean unified rows without NATIVE badges and navigates natively to StockProductsScreen on tap',
       (tester) async {
         await tester.pumpWidget(
           ProviderScope(
@@ -655,7 +655,8 @@ void main() {
         await tester.tap(find.text('Operations'));
         await tester.pumpAndSettle();
 
-        expect(find.text('NATIVE'), findsWidgets);
+        expect(find.text('NATIVE'), findsNothing);
+        expect(find.text('LOCKED'), findsNothing);
         await tester.tap(find.text('Stock Catalog'));
         await tester.pumpAndSettle();
 

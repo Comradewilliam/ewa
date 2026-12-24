@@ -7,7 +7,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../credits/presentation/subscription_status_screen.dart';
 import '../../customers/presentation/customers_directory_view.dart';
-import '../../dashboard/presentation/dashboard_providers.dart';
 import '../../finance/presentation/finance_entries_screen.dart';
 import '../../inventory/presentation/create_stock_receipt_screen.dart';
 import '../../inventory/presentation/purchases_directory_screen.dart';
@@ -23,8 +22,10 @@ import '../../warrants/presentation/create_warrant_screen.dart';
 import '../domain/web_session_models.dart';
 import 'web_session_providers.dart';
 
-/// Searchable Owner module hub for Operations, Messaging, and Manage tabs,
-/// launching authenticated single-use web-session handoffs via Chrome Custom Tabs.
+/// Unified Owner module hub for Operations, Messaging, and Manage tabs.
+///
+/// Opens all 14 native screens directly and opens remaining web-backed modules
+/// seamlessly inside [InAppPortalScreen] without leaving the app.
 class OwnerModuleHubView extends ConsumerStatefulWidget {
   const OwnerModuleHubView({
     super.key,
@@ -96,17 +97,12 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
       );
       return;
     }
-    await _handleWebPortalTap(
-      module,
-      enableExternalBillingLinks: enableExternalBillingLinks,
-    );
-  }
 
-  Future<void> _handleWebPortalTap(
-    WebSessionModuleDescriptor module, {
-    required bool enableExternalBillingLinks,
-  }) async {
     if (_launchingModuleKey != null) return;
+
+    // Choice 6A Play Store compliance: billing-sensitive modules default to
+    // native read-only SubscriptionStatusScreen unless external billing links
+    // are explicitly enabled via compile-time configuration.
     if (module.isBillingSensitive && !enableExternalBillingLinks) {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
@@ -139,25 +135,32 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
         ),
       );
       if (confirmed != true || !mounted) return;
+      await _launchExternalBillingModule(module);
+      return;
     }
 
-    await _launchModule(module);
+    await _launchInAppModule(module);
   }
 
-  Future<void> _launchModule(WebSessionModuleDescriptor module) async {
+  Future<void> _launchInAppModule(WebSessionModuleDescriptor module) async {
     setState(() => _launchingModuleKey = module.key);
     try {
-      await ref
-          .read(webSessionHandoffServiceProvider)
-          .openModule(module: module.key);
+      await ref.read(inAppPortalHandoffServiceProvider).openModule(
+            context,
+            module: module.key,
+            title: module.title,
+          );
     } on AppException catch (error) {
       if (!mounted) return;
-      _showLaunchError(module, error.message);
+      _showLaunchError(
+        error.message,
+        onRetry: () => _launchInAppModule(module),
+      );
     } catch (_) {
       if (!mounted) return;
       _showLaunchError(
-        module,
-        'Unable to open ${module.title} in browser. Please try again.',
+        'Unable to open ${module.title} right now. Please try again.',
+        onRetry: () => _launchInAppModule(module),
       );
     } finally {
       if (mounted) {
@@ -166,15 +169,43 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
     }
   }
 
-  void _showLaunchError(WebSessionModuleDescriptor module, String message) {
+  Future<void> _launchExternalBillingModule(
+    WebSessionModuleDescriptor module,
+  ) async {
+    setState(() => _launchingModuleKey = module.key);
+    try {
+      await ref
+          .read(webSessionHandoffServiceProvider)
+          .openModule(module: module.key);
+    } on AppException catch (error) {
+      if (!mounted) return;
+      _showLaunchError(
+        error.message,
+        onRetry: () => _launchExternalBillingModule(module),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showLaunchError(
+        'Unable to open ${module.title}. Please try again.',
+        onRetry: () => _launchExternalBillingModule(module),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _launchingModuleKey = null);
+      }
+    }
+  }
+
+  void _showLaunchError(String message, {required VoidCallback onRetry}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          behavior: SnackBarBehavior.floating,
           content: Text(message),
           action: SnackBarAction(
             label: 'Retry',
-            onPressed: () => _launchModule(module),
+            onPressed: onRetry,
           ),
         ),
       );
@@ -194,7 +225,51 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
       'Analytics & Feedback' => Icons.insights_outlined,
       'Business Settings' => Icons.tune_rounded,
       'Support' => Icons.support_agent_rounded,
-      _ => Icons.open_in_browser_rounded,
+      _ => Icons.apps_rounded,
+    };
+  }
+
+  static IconData _iconForModule(WebSessionModuleDescriptor module) {
+    return switch (module.key) {
+      'stock-dashboard' => Icons.analytics_outlined,
+      'stock' => Icons.inventory_2_outlined,
+      'stock-receipts' => Icons.add_box_outlined,
+      'stock-take' => Icons.fact_check_outlined,
+      'stock-transfers' => Icons.swap_horiz_rounded,
+      'stock-transfer-history' => Icons.history_rounded,
+      'stock-reports' => Icons.assessment_outlined,
+      'sales' => Icons.point_of_sale_rounded,
+      'pending-sales' => Icons.pending_actions_rounded,
+      'invoices' => Icons.receipt_long_outlined,
+      'create-invoice' => Icons.post_add_rounded,
+      'purchases' => Icons.shopping_bag_outlined,
+      'pre-purchases' => Icons.playlist_add_check_rounded,
+      'returns' => Icons.keyboard_return_rounded,
+      'customers' => Icons.people_outline_rounded,
+      'google-contacts' => Icons.import_contacts_rounded,
+      'create-warrant' => Icons.verified_user_outlined,
+      'warrants' => Icons.shield_outlined,
+      'expenses' => Icons.money_off_csred_outlined,
+      'other-income' => Icons.attach_money_rounded,
+      'finance' => Icons.account_balance_wallet_outlined,
+      'sms' => Icons.sms_outlined,
+      'whatsapp' => Icons.chat_outlined,
+      'sms-templates' => Icons.article_outlined,
+      'sms-logs' => Icons.mark_chat_read_outlined,
+      'sender-id' => Icons.badge_outlined,
+      'stores' => Icons.storefront_outlined,
+      'cashiers' => Icons.manage_accounts_outlined,
+      'credits' => Icons.account_balance_outlined,
+      'subscriptions' => Icons.workspace_premium_outlined,
+      'reports' => Icons.bar_chart_rounded,
+      'reviews' => Icons.star_outline_rounded,
+      'activity' => Icons.timeline_rounded,
+      'public-profile' => Icons.public_rounded,
+      'profile' => Icons.business_outlined,
+      'warranty-terms' => Icons.gavel_rounded,
+      'warrant-periods' => Icons.schedule_rounded,
+      'support' => Icons.support_agent_rounded,
+      _ => _iconForSection(module.section),
     };
   }
 
@@ -203,11 +278,6 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
     final textTheme = Theme.of(context).textTheme;
     final enableExternalBillingLinks =
         ref.watch(appConfigProvider).enableExternalBillingLinks;
-    final dashboardAsync = ref.watch(dashboardDataProvider);
-    final stockLocked = dashboardAsync.maybeWhen(
-      data: (data) => data.isStockLocked,
-      orElse: () => false,
-    );
 
     final allForTab = WebSessionCatalog.modulesForTab(widget.tab);
     final normalizedQuery = _query.trim().toLowerCase();
@@ -223,14 +293,15 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
     // Group preserving declaration order.
     final grouped = <String, List<WebSessionModuleDescriptor>>{};
     for (final module in filtered) {
-      grouped.putIfAbsent(module.section, () => <WebSessionModuleDescriptor>[])
+      grouped
+          .putIfAbsent(module.section, () => <WebSessionModuleDescriptor>[])
           .add(module);
     }
 
     final tabTitle = switch (widget.tab) {
-      WebSessionHubTab.operations => 'Operations Hub',
-      WebSessionHubTab.messaging => 'Messaging Hub',
-      WebSessionHubTab.manage => 'Manage & Settings',
+      WebSessionHubTab.operations => 'Operations',
+      WebSessionHubTab.messaging => 'Messaging',
+      WebSessionHubTab.manage => 'Manage',
     };
 
     return Column(
@@ -241,7 +312,7 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
             controller: _searchController,
             onChanged: (value) => setState(() => _query = value),
             decoration: InputDecoration(
-              hintText: 'Search $tabTitle modules...',
+              hintText: 'Search $tabTitle...',
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: _query.isNotEmpty
                   ? IconButton(
@@ -261,7 +332,7 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
           child: filtered.isEmpty
               ? EwEmptyStateView(
                   title: 'No Matching Modules',
-                  message: 'No modules in $tabTitle matched "$_query".',
+                  message: 'No items in $tabTitle matched "$_query".',
                   icon: Icons.search_off_rounded,
                   actionLabel: 'Clear search',
                   onAction: () {
@@ -291,42 +362,19 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
                         ),
                       ),
                       ...entry.value.map(
-                        (module) {
-                          final isNative = _buildNativeScreenForModule(
-                                module.key,
-                                enableExternalBillingLinks:
-                                    enableExternalBillingLinks,
-                              ) !=
-                              null;
-                          final allowExternalPortalButton = isNative &&
-                              (!module.isBillingSensitive ||
-                                  enableExternalBillingLinks);
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: _ModuleTile(
-                              module: module,
-                              isNative: isNative,
-                              showExternalBillingBadge:
-                                  module.isBillingSensitive &&
-                                      enableExternalBillingLinks,
-                              isStockLocked:
-                                  stockLocked && module.requiresStockAccess,
-                              isLaunching: _launchingModuleKey == module.key,
-                              onTap: () => _handleModuleTap(
-                                module,
-                                enableExternalBillingLinks:
-                                    enableExternalBillingLinks,
-                              ),
-                              onOpenWebPortal: allowExternalPortalButton
-                                  ? () => _handleWebPortalTap(
-                                        module,
-                                        enableExternalBillingLinks:
-                                            enableExternalBillingLinks,
-                                      )
-                                  : null,
+                        (module) => Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _ModuleTile(
+                            module: module,
+                            icon: _iconForModule(module),
+                            isLaunching: _launchingModuleKey == module.key,
+                            onTap: () => _handleModuleTap(
+                              module,
+                              enableExternalBillingLinks:
+                                  enableExternalBillingLinks,
                             ),
-                          );
-                        },
+                          ),
+                        ),
                       ),
                     ],
                   ],
@@ -340,21 +388,15 @@ class _OwnerModuleHubViewState extends ConsumerState<OwnerModuleHubView> {
 class _ModuleTile extends StatelessWidget {
   const _ModuleTile({
     required this.module,
-    required this.isNative,
-    required this.showExternalBillingBadge,
-    required this.isStockLocked,
+    required this.icon,
     required this.isLaunching,
     required this.onTap,
-    this.onOpenWebPortal,
   });
 
   final WebSessionModuleDescriptor module;
-  final bool isNative;
-  final bool showExternalBillingBadge;
-  final bool isStockLocked;
+  final IconData icon;
   final bool isLaunching;
   final VoidCallback onTap;
-  final VoidCallback? onOpenWebPortal;
 
   @override
   Widget build(BuildContext context) {
@@ -364,79 +406,30 @@ class _ModuleTile extends StatelessWidget {
       onTap: isLaunching ? null : onTap,
       child: Row(
         children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.primaryNavy.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              icon,
+              size: 20,
+              color: AppColors.primaryNavy,
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      module.title,
-                      style: textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (isNative)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.successSoft,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          'NATIVE',
-                          style: textTheme.labelSmall?.copyWith(
-                            color: AppColors.success,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ),
-                    if (isStockLocked)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.infoSoft,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          'LOCKED',
-                          style: textTheme.labelSmall?.copyWith(
-                            color: AppColors.info,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ),
-                    if (showExternalBillingBadge)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.warningSoft,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          'EXTERNAL BILLING',
-                          style: textTheme.labelSmall?.copyWith(
-                            color: AppColors.warning,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ),
-                  ],
+                Text(
+                  module.title,
+                  style: textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -456,32 +449,11 @@ class _ModuleTile extends StatelessWidget {
               height: 20,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          else if (onOpenWebPortal != null) ...[
-            IconButton(
-              tooltip: 'Open in Web Portal',
-              icon: const Icon(
-                Icons.open_in_new_rounded,
-                size: 18,
-                color: AppColors.primaryNavy,
-              ),
-              onPressed: onOpenWebPortal,
-            ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: AppColors.textSecondary,
-            ),
-          ] else if (isNative)
-            const Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: AppColors.textSecondary,
-            )
           else
             const Icon(
-              Icons.open_in_new_rounded,
-              size: 18,
-              color: AppColors.primaryNavy,
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppColors.textSecondary,
             ),
         ],
       ),

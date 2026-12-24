@@ -140,6 +140,14 @@ class UserContext {
   final int? activeStoreId;
   final Map<String, dynamic> extra;
 
+  /// Resolved non-empty business name from `business['name']` (if present).
+  String? get businessName {
+    final raw = business['name'] ?? business['business_name'];
+    if (raw == null) return null;
+    final trimmed = raw.toString().trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
   factory UserContext.fromJson(Map<String, dynamic> json) {
     final rawUser = json['user'];
     if (rawUser != null && rawUser is! Map) {
@@ -181,12 +189,40 @@ class UserContext {
       }
     }
 
-    final rawActiveStore = json['active_store_id'];
-    if (rawActiveStore != null &&
-        (rawActiveStore is! int || rawActiveStore <= 0)) {
-      throw const FormatException(
-        'Context.active_store_id must be a positive integer or null.',
-      );
+    int? resolvedActiveStoreId;
+    final rawActiveStoreId = json['active_store_id'];
+    if (rawActiveStoreId != null) {
+      if (rawActiveStoreId is! int || rawActiveStoreId <= 0) {
+        throw const FormatException(
+          'Context.active_store_id must be a positive integer or null.',
+        );
+      }
+      resolvedActiveStoreId = rawActiveStoreId;
+    } else if (json.containsKey('active_store') &&
+        json['active_store'] != null) {
+      final rawActiveStore = json['active_store'];
+      if (rawActiveStore is int) {
+        if (rawActiveStore <= 0) {
+          throw const FormatException(
+            'Context.active_store must be a positive integer or store object.',
+          );
+        }
+        resolvedActiveStoreId = rawActiveStore;
+      } else if (rawActiveStore is Map) {
+        final nestedId = rawActiveStore['id'];
+        if (nestedId != null) {
+          if (nestedId is! int || nestedId <= 0) {
+            throw const FormatException(
+              'Context.active_store.id must be a positive integer.',
+            );
+          }
+          resolvedActiveStoreId = nestedId;
+        }
+      } else {
+        throw const FormatException(
+          'Context.active_store must be a positive integer, store object, or null.',
+        );
+      }
     }
 
     const knownKeys = <String>{
@@ -195,6 +231,7 @@ class UserContext {
       'permissions',
       'stores',
       'active_store_id',
+      'active_store',
       'access_token',
       'refresh_token',
       'expires_at',
@@ -215,7 +252,7 @@ class UserContext {
           : const <String, dynamic>{},
       permissions: List<String>.unmodifiable(parsedPermissions),
       stores: List<StoreSummary>.unmodifiable(parsedStores),
-      activeStoreId: rawActiveStore as int?,
+      activeStoreId: resolvedActiveStoreId,
       extra: Map<String, dynamic>.unmodifiable(extraFields),
     );
   }

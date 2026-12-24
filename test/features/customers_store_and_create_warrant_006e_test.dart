@@ -740,7 +740,7 @@ void main() {
         expect(capturedKeys, hasLength(3));
         expect(capturedKeys[2], isNot(capturedKeys[0]));
         expect(find.text('Warrant Issued'), findsOneWidget);
-        expect(find.text('View / Export in Web Portal'), findsOneWidget);
+        expect(find.text('View / Export Certificate'), findsOneWidget);
       },
     );
 

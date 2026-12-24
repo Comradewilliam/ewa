@@ -31,6 +31,7 @@ import 'package:ewarrant_mobile/features/warrants/presentation/warrants_controll
 import 'package:ewarrant_mobile/features/web_session/data/web_session_launcher.dart';
 import 'package:ewarrant_mobile/features/web_session/data/web_session_repository.dart';
 import 'package:ewarrant_mobile/features/web_session/domain/web_session_models.dart';
+import 'package:ewarrant_mobile/features/web_session/presentation/in_app_portal_screen.dart';
 import 'package:ewarrant_mobile/features/web_session/presentation/web_session_providers.dart';
 import 'package:ewarrant_mobile/shared/models/api_envelopes.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -622,30 +623,35 @@ void main() {
 
         await tester.pumpAndSettle();
 
-        // Tab 1: Warrants -> tap View / Export in Web Portal
+        // Tab 1: Warrants -> tap View / Export Certificate -> opens InAppPortalScreen
         await tester.tap(find.text('Warrants').last);
         await tester.pumpAndSettle();
         expect(find.text('Ref: 8354c55a'), findsOneWidget);
-        expect(find.text('View / Export in Web Portal'), findsOneWidget);
+        expect(find.text('View / Export Certificate'), findsOneWidget);
 
-        await tester.tap(find.text('View / Export in Web Portal'));
+        await tester.tap(find.text('View / Export Certificate'));
         await tester.pumpAndSettle();
         expect(
           launchedCalls,
           contains(('view-warrant', '9286e396-a04e-4801-9558-3f936e0ab5ff')),
         );
+        expect(find.byType(InAppPortalScreen), findsOneWidget);
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
 
-        // Tab 2: Operations -> Stock Locked badge visible & launch customers
+        // Tab 2: Operations -> clean unified rows (zero LOCKED/NATIVE badges) & in-app Stock Dashboard
         await tester.tap(find.text('Operations'));
         await tester.pumpAndSettle();
         expect(find.text('Stock Dashboard'), findsOneWidget);
-        expect(find.text('LOCKED'), findsWidgets);
+        expect(find.text('LOCKED'), findsNothing);
+        expect(find.text('NATIVE'), findsNothing);
 
-        await tester.enterText(find.byType(TextField), 'Customers');
+        await tester.tap(find.text('Stock Dashboard'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Open in Web Portal').first);
+        expect(launchedCalls, contains(('stock-dashboard', null)));
+        expect(find.byType(InAppPortalScreen), findsOneWidget);
+        await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
-        expect(launchedCalls, contains(('customers', null)));
 
         // Tab 3: Messaging
         await tester.tap(find.text('Messaging'));
@@ -750,6 +756,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Branch Customer'), findsOneWidget);
+        expect(find.text('View / Export Certificate'), findsNothing);
         expect(find.text('View / Export in Web Portal'), findsNothing);
       },
     );

@@ -379,17 +379,21 @@ class _CreateWarrantScreenState extends ConsumerState<CreateWarrantScreen> {
               onPressed: () async {
                 Navigator.of(dialogContext).pop();
                 try {
-                  await ref.read(webSessionHandoffServiceProvider).openModule(
-                        module: 'view-warrant',
-                        resource: result.uuid!,
-                      );
+                  if (mounted) {
+                    await ref.read(inAppPortalHandoffServiceProvider).openModule(
+                          context,
+                          module: 'view-warrant',
+                          title: 'Warranty Certificate',
+                          resource: result.uuid!,
+                        );
+                  }
                 } catch (_) {
-                  // Ignore launch errors after popping back.
+                  // Ignore portal errors after closing dialog.
                 }
                 if (mounted) Navigator.of(context).pop(true);
               },
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: const Text('View / Export in Web Portal'),
+              icon: const Icon(Icons.description_outlined, size: 16),
+              label: const Text('View / Export Certificate'),
             ),
           FilledButton(
             onPressed: () {

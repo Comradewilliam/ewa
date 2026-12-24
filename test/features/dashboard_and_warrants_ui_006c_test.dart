@@ -143,7 +143,7 @@ AuthState _cashierAuthState() {
 void main() {
   group('OwnerDashboardShell live Home & Warrants tab', () {
     testWidgets(
-      'displays live KPIs, credit balances, Out-of-Credits banner, and Stock Locked banner',
+      'displays Quick Actions, live KPIs, credit balances, clean Stock status, and auto-dismissing Out-of-Credits popup',
       (tester) async {
         await tester.pumpWidget(
           ProviderScope(
@@ -186,12 +186,24 @@ void main() {
 
         await tester.pumpAndSettle();
 
-        expect(find.text('Out of Document Credits'), findsOneWidget);
-        expect(find.text('Stock Dashboard Locked'), findsOneWidget);
+        expect(find.text('Out of Document Credits'), findsNothing);
+        expect(find.text('Stock Dashboard Locked'), findsNothing);
+        expect(
+          find.text(
+            'Warrant document credits are at 0. Top up credits before issuing new warranties.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Quick Actions'), findsOneWidget);
+        expect(find.text('Issue Warrant'), findsOneWidget);
+        expect(find.text('Quick Sale'), findsOneWidget);
+        expect(find.text('Create Invoice'), findsOneWidget);
+        expect(find.text('Customers'), findsOneWidget);
         expect(find.text('128'), findsOneWidget);
         expect(find.text('TZS 4,250,000'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('TZS 8,900,000'), 200);
         expect(find.text('TZS 8,900,000'), findsOneWidget);
+        expect(find.text('Not activated'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('320'), 200);
         expect(find.text('320'), findsOneWidget);
         expect(find.text('18'), findsOneWidget);

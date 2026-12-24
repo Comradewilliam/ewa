@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../authentication/presentation/auth_controller.dart';
 import '../../notifications/presentation/notifications_screen.dart';
@@ -9,9 +9,8 @@ import '../../web_session/domain/web_session_models.dart';
 import '../../web_session/presentation/owner_module_hub_view.dart';
 import 'owner_home_view.dart';
 
-/// Business Owner dashboard shell providing live Dashboard/Credits Home,
-/// read-only Warrants directory, and the 40-module Owner Hub (Operations,
-/// Messaging, Manage) backed by hardened single-use web-session handoffs.
+/// Owner dashboard shell providing live Home KPIs & Quick Actions,
+/// Warrants directory, and unified Operations, Messaging, and Manage tabs.
 class OwnerDashboardShell extends ConsumerStatefulWidget {
   const OwnerDashboardShell({super.key});
 
@@ -26,17 +25,21 @@ class _OwnerDashboardShellState extends ConsumerState<OwnerDashboardShell> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
-    final businessName =
-        (authState.context?.business['name'] ?? 'eWarrant Business').toString();
+    final businessName = authState.context?.businessName ?? 'eWarrant';
+    final roleLabel = authState.role?.displayLabel ?? 'Owner';
 
     return Scaffold(
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Owner Dashboard'),
             Text(
               businessName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            Text(
+              roleLabel,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Colors.white70,
                     fontSize: 12,

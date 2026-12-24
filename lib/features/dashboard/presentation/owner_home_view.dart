@@ -9,15 +9,16 @@ import '../../authentication/domain/auth_state.dart';
 import '../../credits/domain/credit_models.dart';
 import '../../credits/presentation/credits_providers.dart';
 import '../../customers/presentation/customers_directory_view.dart';
+import '../../invoices/presentation/create_invoice_screen.dart';
+import '../../sales/presentation/create_sale_screen.dart';
+import '../../warrants/presentation/create_warrant_screen.dart';
 import '../domain/dashboard_models.dart';
-import 'authenticated_context_summary.dart';
 import 'dashboard_providers.dart';
 
-/// Live read-only Home tab for Business Owners displaying store-scoped
-/// Dashboard KPIs (`GET /dashboard`), Credit Balances (`GET /credits/balances`),
-/// Out-of-Credits warning banner, Stock Dashboard unlock notice, and compact
-/// account/store context.
-class OwnerHomeView extends ConsumerWidget {
+/// Production Home tab for Owners displaying real business identity,
+/// 1-tap Merchant Quick Actions, store-scoped Dashboard KPIs (`GET /dashboard`),
+/// and Credit Balances (`GET /credits/balances`).
+class OwnerHomeView extends ConsumerStatefulWidget {
   const OwnerHomeView({
     super.key,
     required this.authState,
@@ -25,15 +26,29 @@ class OwnerHomeView extends ConsumerWidget {
 
   final AuthState authState;
 
+  /// Duration before the non-blocking Out-of-Document-Credits popup dismisses.
+  static const Duration outOfCreditsPopupDuration = Duration(seconds: 4);
+
+  @override
+  ConsumerState<OwnerHomeView> createState() => _OwnerHomeViewState();
+}
+
+class _OwnerHomeViewState extends ConsumerState<OwnerHomeView> {
+  static String _resolveDisplayValue(Object? raw, String fallback) {
+    final text = raw?.toString().trim() ?? '';
+    return text.isEmpty ? fallback : text;
+  }
+
   static String _resolveActiveStoreLabel(UserContext? ctx) {
     if (ctx == null) return 'All Stores';
     final activeId = ctx.activeStoreId;
     if (activeId == null) {
-      return ctx.stores.isEmpty ? 'Default Business Scope' : 'All Allowed Stores';
+      if (ctx.stores.length == 1) return ctx.stores.first.name;
+      return 'All Stores';
     }
     for (final store in ctx.stores) {
       if (store.id == activeId) {
-        return '${store.name} (#${store.id})';
+        return store.name;
       }
     }
     return 'Store #$activeId';
@@ -76,7 +91,53 @@ class OwnerHomeView extends ConsumerWidget {
     return 'Unable to load live metrics right now.';
   }
 
-  Future<void> _refreshAll(WidgetRef ref) async {
+  void _maybeShowOutOfCreditsPopup(DashboardData dashboard) {
+    if (!dashboard.isOutOfDocumentCredits) return;
+    final alreadyShown = ref.read(outOfCreditsNoticeShownProvider);
+    if (alreadyShown) return;
+
+    ref.read(outOfCreditsNoticeShownProvider.notifier).markShown();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      if (messenger == null) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            duration: OwnerHomeView.outOfCreditsPopupDuration,
+            backgroundColor: AppColors.primaryNavyDark,
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            content: const Row(
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  color: AppColors.secondaryGold,
+                  size: 20,
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Warrant document credits are at 0. Top up credits before issuing new warranties.',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    });
+  }
+
+  Future<void> _refreshAll() async {
+    ref.read(outOfCreditsNoticeShownProvider.notifier).resetForRefresh();
     ref.invalidate(dashboardDataProvider);
     ref.invalidate(creditBalancesProvider);
     await Future.wait<void>(<Future<void>>[
@@ -86,25 +147,33 @@ class OwnerHomeView extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    ref.listen<AsyncValue<DashboardData>>(dashboardDataProvider, (_, next) {
+      next.whenData(_maybeShowOutOfCreditsPopup);
+    });
+
     final textTheme = Theme.of(context).textTheme;
-    final ctx = authState.context;
-    final userName =
-        (ctx?.user['name'] ?? ctx?.user['full_name'] ?? 'Business Owner')
-            .toString();
-    final businessName =
-        (ctx?.business['name'] ?? 'eWarrant Business').toString();
+    final ctx = widget.authState.context;
+    final roleLabel = widget.authState.role?.displayLabel ?? 'Owner';
+    final userName = _resolveDisplayValue(
+      ctx?.user['name'] ?? ctx?.user['full_name'],
+      roleLabel,
+    );
+    final businessName = ctx?.businessName ?? 'eWarrant';
     final storeScopeLabel = _resolveActiveStoreLabel(ctx);
 
     final dashboardAsync = ref.watch(dashboardDataProvider);
     final creditsAsync = ref.watch(creditBalancesProvider);
 
+    dashboardAsync.whenData(_maybeShowOutOfCreditsPopup);
+
     return RefreshIndicator(
-      onRefresh: () => _refreshAll(ref),
-      child: AuthenticatedContextSummary(
-        authState: authState,
-        headerChildren: <Widget>[
-          // Compact Account & Store Header
+      onRefresh: _refreshAll,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Business & Account Header
           EwCard(
             padding: const EdgeInsets.all(14),
             backgroundColor: AppColors.primaryNavy,
@@ -121,15 +190,40 @@ class OwnerHomeView extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        businessName,
-                        style: textTheme.titleMedium?.copyWith(
-                          color: AppColors.textOnPrimary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              businessName,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: AppColors.textOnPrimary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.secondaryGold,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              roleLabel,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: AppColors.primaryNavyDark,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         '$userName • $storeScopeLabel',
                         style: textTheme.bodyMedium?.copyWith(
@@ -146,15 +240,50 @@ class OwnerHomeView extends ConsumerWidget {
                   tooltip: 'Refresh dashboard',
                   color: AppColors.secondaryGold,
                   icon: const Icon(Icons.refresh_rounded),
-                  onPressed: () => _refreshAll(ref),
+                  onPressed: _refreshAll,
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
 
-          // Live Dashboard Section
-          Text('Live Business Overview', style: textTheme.titleMedium),
+          // Merchant 2x2 Quick Actions Grid
+          Text('Quick Actions', style: textTheme.titleMedium),
+          const SizedBox(height: 8),
+          _OwnerQuickActionsGrid(
+            onIssueWarrant: () {
+              Navigator.of(context).push<bool>(
+                MaterialPageRoute<bool>(
+                  builder: (_) => const CreateWarrantScreen(),
+                ),
+              );
+            },
+            onQuickSale: () {
+              Navigator.of(context).push<bool>(
+                MaterialPageRoute<bool>(
+                  builder: (_) => const CreateSaleScreen(),
+                ),
+              );
+            },
+            onCreateInvoice: () {
+              Navigator.of(context).push<bool>(
+                MaterialPageRoute<bool>(
+                  builder: (_) => const CreateInvoiceScreen(),
+                ),
+              );
+            },
+            onCustomers: () {
+              Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => const OwnerCustomersScreen(),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 16),
+
+          // Live Business Overview Section
+          Text('Business Overview', style: textTheme.titleMedium),
           const SizedBox(height: 8),
           dashboardAsync.when(
             loading: () => const EwCard(
@@ -204,52 +333,139 @@ class OwnerHomeView extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
 
-          // Quick Native Customers Directory Entry for Owners
-          EwCard(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const OwnerCustomersScreen(),
-                ),
-              );
-            },
-            child: Row(
+class _OwnerQuickActionsGrid extends StatelessWidget {
+  const _OwnerQuickActionsGrid({
+    required this.onIssueWarrant,
+    required this.onQuickSale,
+    required this.onCreateInvoice,
+    required this.onCustomers,
+  });
+
+  final VoidCallback onIssueWarrant;
+  final VoidCallback onQuickSale;
+  final VoidCallback onCreateInvoice;
+  final VoidCallback onCustomers;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _QuickActionCard(
+                label: 'Issue Warrant',
+                subtitle: 'New certificate',
+                icon: Icons.verified_user_rounded,
+                accentColor: AppColors.primaryNavy,
+                onTap: onIssueWarrant,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _QuickActionCard(
+                label: 'Quick Sale',
+                subtitle: 'Record sale',
+                icon: Icons.point_of_sale_rounded,
+                accentColor: AppColors.success,
+                onTap: onQuickSale,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _QuickActionCard(
+                label: 'Create Invoice',
+                subtitle: 'Invoice or receipt',
+                icon: Icons.receipt_long_rounded,
+                accentColor: AppColors.info,
+                onTap: onCreateInvoice,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _QuickActionCard(
+                label: 'Customers',
+                subtitle: 'Directory & history',
+                icon: Icons.people_alt_rounded,
+                accentColor: AppColors.primaryNavyDark,
+                onTap: onCustomers,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickActionCard extends StatelessWidget {
+  const _QuickActionCard({
+    required this.label,
+    required this.subtitle,
+    required this.icon,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final String subtitle;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return EwCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: accentColor.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 20, color: accentColor),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
-                  Icons.people_outline_rounded,
-                  color: AppColors.primaryNavy,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Customers Directory',
-                        style: textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        'Browse and search customers natively',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textSecondary,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
+                Text(
+                  label,
+                  style: textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.textSecondary,
+                Text(
+                  subtitle,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: AppColors.textSecondary,
+                    fontSize: 11,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
         ],
       ),
     );
@@ -267,93 +483,9 @@ class _OwnerDashboardMetricsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (dashboard.isOutOfDocumentCredits) ...[
-          EwCard(
-            backgroundColor: AppColors.warningSoft,
-            borderColor: AppColors.warning,
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(
-                  Icons.warning_amber_rounded,
-                  color: AppColors.warning,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Out of Document Credits',
-                        style: textTheme.titleSmall?.copyWith(
-                          color: AppColors.warning,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Your warrant/document credit balance is 0. Top up credits before issuing new warranties.',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textPrimary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        if (dashboard.isStockLocked) ...[
-          EwCard(
-            backgroundColor: AppColors.infoSoft,
-            borderColor: AppColors.info,
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(
-                  Icons.inventory_2_outlined,
-                  color: AppColors.info,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Stock Dashboard Locked',
-                        style: textTheme.titleSmall?.copyWith(
-                          color: AppColors.info,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        dashboard.stockAccessModel != null
-                            ? 'Unlock Stock Dashboard (${dashboard.stockAccessModel}) to manage inventory, stock receipts, and transfers.'
-                            : 'Unlock Stock Dashboard to manage inventory, stock receipts, and transfers.',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textPrimary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
         Row(
           children: [
             Expanded(
@@ -384,8 +516,8 @@ class _OwnerDashboardMetricsSection extends StatelessWidget {
                 title: 'Stock Value',
                 value: formatCurrency(dashboard.stockValue),
                 subtitle: dashboard.stockDashboardAccess
-                    ? 'Stock module unlocked'
-                    : 'Stock module locked',
+                    ? 'Available'
+                    : 'Not activated',
                 icon: Icons.inventory_outlined,
                 accentColor: AppColors.info,
               ),
@@ -432,8 +564,9 @@ class _CreditBalancesSection extends StatelessWidget {
             value: formatNumber(credits.warrant),
             subtitle: 'Credits',
             icon: Icons.description_outlined,
-            accentColor:
-                credits.isOutOfWarrantCredits ? AppColors.warning : AppColors.primaryNavy,
+            accentColor: credits.isOutOfWarrantCredits
+                ? AppColors.warning
+                : AppColors.primaryNavy,
           ),
         ),
         const SizedBox(width: 8),

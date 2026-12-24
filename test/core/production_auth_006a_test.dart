@@ -171,6 +171,27 @@ void main() {
           idGenerator: IdempotencyKeyGenerator(),
           tokenRefresher: refresher,
           dioOverride: _stubDio(config, (options) async {
+            if (options.path == '/context') {
+              expect(options.method, 'GET');
+              expect(options.headers['Authorization'], 'Bearer prod-acc-owner');
+              return _jsonResponse(
+                200,
+                _authEnvelope(
+                  access: 'prod-acc-owner',
+                  refresh: 'prod-ref-owner',
+                  user: <String, dynamic>{
+                    'id': 11,
+                    'name': 'Amina Owner',
+                    'role': 'business_owner',
+                  },
+                  permissions: <String>['view_warrants', 'manage_cashiers'],
+                  stores: <Map<String, dynamic>>[
+                    <String, dynamic>{'id': 1, 'name': 'Main Shop'},
+                  ],
+                  activeStoreId: null,
+                ),
+              );
+            }
             expect(options.method, 'POST');
             expect(options.path, '/auth/login');
             capturedLoginPayload =
@@ -248,7 +269,19 @@ void main() {
         logger: AppLogger(enabled: false),
         idGenerator: IdempotencyKeyGenerator(),
         tokenRefresher: refresher,
-        dioOverride: _stubDio(config, (_) {
+        dioOverride: _stubDio(config, (options) {
+          if (options.path == '/context') {
+            return Future<ResponseBody>.value(
+              _jsonResponse(
+                200,
+                _authEnvelope(
+                  access: 'acc-1',
+                  refresh: 'ref-1',
+                  user: <String, dynamic>{'id': 2, 'role': 'cashier'},
+                ),
+              ),
+            );
+          }
           loginCalls++;
           if (!loginEntered.isCompleted) loginEntered.complete();
           return releaseLogin.future;
@@ -621,7 +654,20 @@ void main() {
         logger: AppLogger(enabled: false),
         idGenerator: IdempotencyKeyGenerator(),
         tokenRefresher: refresher,
-        dioOverride: _stubDio(config, (_) async {
+        dioOverride: _stubDio(config, (options) async {
+          if (options.path == '/context') {
+            return _jsonResponse(
+              200,
+              _authEnvelope(
+                access: 'acc-$loginSeq',
+                refresh: 'ref-$loginSeq',
+                user: <String, dynamic>{
+                  'id': loginSeq,
+                  'role': loginSeq == 1 ? 'cashier' : 'business_owner',
+                },
+              ),
+            );
+          }
           loginSeq++;
           return _jsonResponse(
             200,
@@ -800,15 +846,18 @@ void main() {
         logger: AppLogger(enabled: false),
         idGenerator: IdempotencyKeyGenerator(),
         tokenRefresher: refresher,
-        dioOverride: _stubDio(config, (_) async {
-          return _jsonResponse(
-            200,
-            _authEnvelope(
-              access: 'acc-route',
-              refresh: 'ref-route',
-              user: <String, dynamic>{'id': 7, 'role': nextLoginRole},
-            ),
-          );
+        dioOverride: _stubDio(config, (options) async {
+          if (options.path == '/auth/login' || options.path == '/context') {
+            return _jsonResponse(
+              200,
+              _authEnvelope(
+                access: 'acc-route',
+                refresh: 'ref-route',
+                user: <String, dynamic>{'id': 7, 'role': nextLoginRole},
+              ),
+            );
+          }
+          return _jsonResponse(404, <String, dynamic>{});
         }),
       );
       final monitor = ConnectivityMonitor(adapter: _FakeConnectivityAdapter());
@@ -843,12 +892,13 @@ void main() {
       await tester.ensureVisible(find.text('Login'));
       await tester.tap(find.text('Login'));
       await tester.pumpAndSettle();
-      expect(find.text('Cashier Dashboard'), findsOneWidget);
+      expect(find.text('Branch Home'), findsOneWidget);
+      expect(find.text('Test Electronics'), findsWidgets);
 
       readScope().read(appRouterProvider).go(AppRoutes.ownerDashboard);
       await tester.pumpAndSettle();
-      expect(find.text('Cashier Dashboard'), findsOneWidget);
-      expect(find.text('Owner Dashboard'), findsNothing);
+      expect(find.text('Branch Home'), findsOneWidget);
+      expect(find.text('Operations'), findsNothing);
 
       // Switch to Owner login -> Owner attempting /cashier-dashboard is forced to Owner Dashboard.
       await tester.tap(find.byTooltip('Logout'));
@@ -861,12 +911,13 @@ void main() {
       await tester.ensureVisible(find.text('Login'));
       await tester.tap(find.text('Login'));
       await tester.pumpAndSettle();
-      expect(find.text('Owner Dashboard'), findsOneWidget);
+      expect(find.text('Operations'), findsOneWidget);
+      expect(find.text('Test Electronics'), findsWidgets);
 
       readScope().read(appRouterProvider).go(AppRoutes.cashierDashboard);
       await tester.pumpAndSettle();
-      expect(find.text('Owner Dashboard'), findsOneWidget);
-      expect(find.text('Cashier Dashboard'), findsNothing);
+      expect(find.text('Operations'), findsOneWidget);
+      expect(find.text('Branch Home'), findsNothing);
     });
   });
 }

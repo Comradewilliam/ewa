@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../authentication/presentation/auth_controller.dart';
 import '../../customers/presentation/customers_directory_view.dart';
@@ -8,8 +8,7 @@ import '../../stores/presentation/store_switcher_sheet.dart';
 import '../../warrants/presentation/warrants_directory_view.dart';
 import 'cashier_home_view.dart';
 
-/// Cashier / Employee dashboard shell scoped to backend `Context` (`stores` and
-/// `permissions[]`) while keeping restricted modules disabled.
+/// Cashier dashboard shell scoped to backend `Context` (`stores` and `permissions[]`).
 class CashierDashboardShell extends ConsumerStatefulWidget {
   const CashierDashboardShell({super.key});
 
@@ -24,6 +23,8 @@ class _CashierDashboardShellState extends ConsumerState<CashierDashboardShell> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
+    final businessName = authState.context?.businessName ?? 'eWarrant';
+    final roleLabel = authState.role?.displayLabel ?? 'Cashier';
     final stores = authState.context?.stores ?? const [];
     final activeId = authState.context?.activeStoreId;
     var branchLabel = 'Assigned Branch';
@@ -42,9 +43,15 @@ class _CashierDashboardShellState extends ConsumerState<CashierDashboardShell> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Cashier Dashboard'),
             Text(
-              branchLabel,
+              businessName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            Text(
+              '$roleLabel • $branchLabel',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Colors.white70,
                     fontSize: 12,

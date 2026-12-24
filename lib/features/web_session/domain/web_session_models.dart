@@ -42,7 +42,7 @@ class WebSessionCatalog {
     WebSessionModuleDescriptor(
       key: 'dashboard',
       title: 'Web Dashboard',
-      subtitle: 'Open full executive dashboard in browser',
+      subtitle: 'Open full executive dashboard',
       section: 'Core',
     ),
     WebSessionModuleDescriptor(
@@ -469,5 +469,38 @@ class WebSessionUrlValidator {
     }
 
     return uri;
+  }
+
+  /// Strict origin-pinning guard for in-app WebView portal navigations.
+  ///
+  /// Permits navigation ONLY to `https://ewarrant.co.tz` (default HTTPS port
+  /// 443, no userInfo, no control characters). Blocks HTTP downgrades,
+  /// external domains, subdomains, `javascript:`, `file:`, `data:`, and custom
+  /// schemes without logging raw URLs or tokens.
+  static bool isAllowedPortalNavigationUrl(String? rawUrl) {
+    if (rawUrl == null || rawUrl.trim().isEmpty) {
+      return false;
+    }
+    final trimmed = rawUrl.trim();
+    if (trimmed.contains(RegExp(r'[\x00-\x1F\x7F\s\\]'))) {
+      return false;
+    }
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null) {
+      return false;
+    }
+    if (parsed.scheme.toLowerCase() != expectedScheme) {
+      return false;
+    }
+    if (parsed.host.toLowerCase() != expectedHost) {
+      return false;
+    }
+    if (parsed.hasPort && parsed.port != 443) {
+      return false;
+    }
+    if (parsed.userInfo.isNotEmpty) {
+      return false;
+    }
+    return true;
   }
 }

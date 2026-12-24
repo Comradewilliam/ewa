@@ -518,6 +518,12 @@ void main() {
               'meta': <String, dynamic>{'request_id': '0123456789abcdef0123456789abcdef'},
             });
           }
+          if (options.path == '/context') {
+            return _jsonResponse(
+              200,
+              _contextEnvelope(user: <String, dynamic>{'id': 1, 'role': 'owner'}),
+            );
+          }
           return _jsonResponse(200, <String, dynamic>{'success': true});
         }),
       );
@@ -574,6 +580,17 @@ void main() {
         tokenRefresher: refresher,
         dioOverride: _stubDio(config, (options) {
           if (options.path == '/context') {
+            if (options.headers['Authorization'] == 'Bearer acc-new-login') {
+              return Future<ResponseBody>.value(
+                _jsonResponse(
+                  200,
+                  _contextEnvelope(
+                    user: <String, dynamic>{'id': 50, 'role': 'business_owner'},
+                    permissions: <String>['owner_perm'],
+                  ),
+                ),
+              );
+            }
             if (!contextStarted.isCompleted) contextStarted.complete();
             return releaseOldContext.future;
           }

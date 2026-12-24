@@ -9,7 +9,7 @@ enum FoundationUserRole {
   cashier;
 
   String get displayLabel => switch (this) {
-        FoundationUserRole.businessOwner => 'Business Owner',
+        FoundationUserRole.businessOwner => 'Owner',
         FoundationUserRole.cashier => 'Cashier',
       };
 }

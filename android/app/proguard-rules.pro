@@ -17,3 +17,8 @@
 -keep class io.flutter.plugins.urllauncher.** { *; }
 -keep class androidx.browser.customtabs.** { *; }
 -dontwarn androidx.browser.**
+
+# webview_flutter & AndroidX WebKit wrappers
+-keep class io.flutter.plugins.webviewflutter.** { *; }
+-keep class androidx.webkit.** { *; }
+-dontwarn androidx.webkit.**

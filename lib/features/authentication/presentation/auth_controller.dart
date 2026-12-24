@@ -325,13 +325,67 @@ class AuthController extends Notifier<AuthState> {
       }
 
       await refresher.establishSessionTokens(authData.tokens);
+      final establishedGeneration = refresher.sessionGeneration;
       if (_controllerOperationEpoch != opEpoch || !refresher.hasActiveSession) {
         return;
       }
 
+      var effectiveRole = role;
+      var effectiveContext = authData.context;
+      try {
+        final hydrated = await repository.fetchContext();
+        if (_controllerOperationEpoch != opEpoch ||
+            refresher.sessionGeneration != establishedGeneration ||
+            !refresher.hasActiveSession) {
+          return;
+        }
+        if (hydrated.user.containsKey('role')) {
+          final hydratedRole = _resolveRole(hydrated);
+          if (hydratedRole == null) {
+            refresher.invalidateSession();
+            try {
+              await storage.clearTokens();
+            } catch (_) {}
+            state = const AuthState.error(
+              'Authentication succeeded, but backend context did not contain a recognized Owner or Cashier role.',
+              failureKind: AuthFailureKind.configuration,
+            );
+            return;
+          }
+          effectiveRole = hydratedRole;
+        }
+        effectiveContext = UserContext(
+          user: hydrated.user.isNotEmpty ? hydrated.user : authData.context.user,
+          business: hydrated.business.isNotEmpty
+              ? hydrated.business
+              : authData.context.business,
+          permissions: hydrated.permissions,
+          stores: hydrated.stores,
+          activeStoreId:
+              hydrated.activeStoreId ?? authData.context.activeStoreId,
+          extra: <String, dynamic>{
+            ...authData.context.extra,
+            ...hydrated.extra,
+          },
+        );
+      } on UnauthorizedException {
+        refresher.invalidateSession();
+        try {
+          await storage.clearTokens();
+        } catch (_) {}
+        rethrow;
+      } catch (_) {
+        if (_controllerOperationEpoch != opEpoch ||
+            refresher.sessionGeneration != establishedGeneration ||
+            !refresher.hasActiveSession) {
+          return;
+        }
+        // Fall back to the login payload context if GET /context fails transiently.
+      }
+
       state = AuthState.authenticated(
-        role: role,
-        context: authData.context,
+        role: effectiveRole,
+        context: effectiveContext,
         isMockSession: false,
       );
     } on ValidationException catch (error) {

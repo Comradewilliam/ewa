@@ -15,6 +15,7 @@ class EwTextField extends StatefulWidget {
     this.obscureText = false,
     this.enabled = true,
     this.validator,
+    this.onChanged,
     this.onFieldSubmitted,
   });
 
@@ -29,6 +30,7 @@ class EwTextField extends StatefulWidget {
   final bool obscureText;
   final bool enabled;
   final String? Function(String?)? validator;
+  final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onFieldSubmitted;
 
   @override
@@ -61,6 +63,7 @@ class _EwTextFieldState extends State<EwTextField> {
           obscureText: _obscured,
           enabled: widget.enabled,
           validator: widget.validator,
+          onChanged: widget.onChanged,
           onFieldSubmitted: widget.onFieldSubmitted,
           decoration: InputDecoration(
             hintText: widget.hintText,

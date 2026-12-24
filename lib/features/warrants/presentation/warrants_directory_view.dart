@@ -45,7 +45,7 @@ class _WarrantsDirectoryViewState extends ConsumerState<WarrantsDirectoryView> {
     });
   }
 
-  Future<void> _openWarrantInWebPortal(WarrantSummary warrant) async {
+  Future<void> _openWarrantCertificate(WarrantSummary warrant) async {
     if (widget.isCashier) return;
     final uuid = warrant.uuid?.trim();
     if (uuid == null || !EndpointPolicy.isValidUuid(uuid)) return;
@@ -53,8 +53,10 @@ class _WarrantsDirectoryViewState extends ConsumerState<WarrantsDirectoryView> {
 
     setState(() => _openingWarrantUuid = uuid);
     try {
-      await ref.read(webSessionHandoffServiceProvider).openModule(
+      await ref.read(inAppPortalHandoffServiceProvider).openModule(
+            context,
             module: 'view-warrant',
+            title: 'Warranty Certificate',
             resource: uuid,
           );
     } on AppException catch (error) {
@@ -63,10 +65,11 @@ class _WarrantsDirectoryViewState extends ConsumerState<WarrantsDirectoryView> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
+            behavior: SnackBarBehavior.floating,
             content: Text(error.message),
             action: SnackBarAction(
               label: 'Retry',
-              onPressed: () => _openWarrantInWebPortal(warrant),
+              onPressed: () => _openWarrantCertificate(warrant),
             ),
           ),
         );
@@ -76,12 +79,13 @@ class _WarrantsDirectoryViewState extends ConsumerState<WarrantsDirectoryView> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
+            behavior: SnackBarBehavior.floating,
             content: const Text(
-              'Unable to open warrant in web portal. Please try again.',
+              'Unable to open warranty certificate. Please try again.',
             ),
             action: SnackBarAction(
               label: 'Retry',
-              onPressed: () => _openWarrantInWebPortal(warrant),
+              onPressed: () => _openWarrantCertificate(warrant),
             ),
           ),
         );
@@ -277,7 +281,7 @@ class _WarrantsDirectoryViewState extends ConsumerState<WarrantsDirectoryView> {
               isOpeningPortal:
                   canOpenInPortal && _openingWarrantUuid == warrant.uuid,
               onOpenInPortal: canOpenInPortal
-                  ? () => _openWarrantInWebPortal(warrant)
+                  ? () => _openWarrantCertificate(warrant)
                   : null,
             );
           }
@@ -519,8 +523,8 @@ class _WarrantCard extends StatelessWidget {
                         height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.open_in_new_rounded, size: 16),
-                label: const Text('View / Export in Web Portal'),
+                    : const Icon(Icons.description_outlined, size: 16),
+                label: const Text('View / Export Certificate'),
               ),
             ),
           ],

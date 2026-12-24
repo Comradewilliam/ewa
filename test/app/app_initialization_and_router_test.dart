@@ -156,12 +156,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Sign in to your account'), findsOneWidget);
+      expect(find.text('Electronic Warrants Management System'), findsOneWidget);
+      expect(find.textContaining('Production'), findsNothing);
+      expect(find.textContaining('Role routing, store scope'), findsNothing);
       expect(find.text('Login'), findsOneWidget);
       expect(find.text('Preview Business Owner Shell'), findsNothing);
       expect(find.text('Preview Cashier Shell'), findsNothing);
     });
 
-    testWidgets('shows authentication error on invalid login credentials (401)',
+    testWidgets('shows auto-dismissing floating error popup on invalid login credentials (401)',
         (tester) async {
       await tester.pumpWidget(
         buildTestApp(
@@ -189,13 +192,19 @@ void main() {
       await tester.tap(find.text('Login'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Authentication Notice'), findsOneWidget);
+      expect(find.text('Authentication Notice'), findsNothing);
+      expect(find.text('Dismiss'), findsNothing);
       expect(find.text('Invalid phone number or password.'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 3600));
+      await tester.pumpAndSettle();
+      expect(find.text('Invalid phone number or password.'), findsNothing);
     });
 
-    testWidgets('logs in as Business Owner, renders context, verifies /me, and logs out cleanly',
+    testWidgets('logs in as Owner, hydrates /context, renders clean Home without debug cards, and logs out cleanly',
         (tester) async {
       var remoteLogoutCalled = false;
+      var contextCalled = false;
       await tester.pumpWidget(
         buildTestApp(
           apiHandler: (options) async {
@@ -211,23 +220,14 @@ void main() {
                     'name': 'Owner Test',
                     'role': 'business_owner',
                   },
-                  'business': <String, dynamic>{
-                    'id': 10,
-                    'name': 'Mlimani Tech Ltd',
-                  },
-                  'permissions': <String>['manage_cashiers', 'view_reports'],
-                  'stores': <Map<String, dynamic>>[
-                    <String, dynamic>{'id': 1, 'name': 'Main Branch'},
-                    <String, dynamic>{'id': 2, 'name': 'Kariakoo Branch'},
-                  ],
-                  'active_store_id': null,
                 },
                 'meta': <String, dynamic>{
                   'request_id': '0123456789abcdef0123456789abcdef',
                 },
               });
             }
-            if (options.path == '/me') {
+            if (options.path == '/context') {
+              contextCalled = true;
               return _jsonResponse(200, <String, dynamic>{
                 'success': true,
                 'data': <String, dynamic>{
@@ -268,15 +268,16 @@ void main() {
       await tester.tap(find.text('Login'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Owner Dashboard'), findsOneWidget);
+      expect(contextCalled, isTrue);
       expect(find.text('Mlimani Tech Ltd'), findsWidgets);
-      await tester.scrollUntilVisible(find.text('manage_cashiers'), 200);
-      expect(find.text('manage_cashiers'), findsOneWidget);
-
-      await tester.scrollUntilVisible(find.text('Verify /me'), 200);
-      await tester.tap(find.text('Verify /me'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('GET /me verified'), findsOneWidget);
+      expect(find.text('Owner'), findsWidgets);
+      expect(find.text('Quick Actions'), findsOneWidget);
+      expect(find.text('Verify /me'), findsNothing);
+      expect(find.text('Refresh /context'), findsNothing);
+      expect(
+        find.textContaining('Authenticated via Official eWarrant API'),
+        findsNothing,
+      );
 
       await tester.tap(find.byTooltip('Logout'));
       await tester.pumpAndSettle();
@@ -285,12 +286,12 @@ void main() {
       expect(find.text('Sign in to your account'), findsOneWidget);
     });
 
-    testWidgets('logs in as Cashier, displays assigned branch scope, and logs out cleanly',
+    testWidgets('logs in as Cashier, displays real business & branch scope without debug cards, and logs out cleanly',
         (tester) async {
       await tester.pumpWidget(
         buildTestApp(
           apiHandler: (options) async {
-            if (options.path == '/auth/login') {
+            if (options.path == '/auth/login' || options.path == '/context') {
               return _jsonResponse(200, <String, dynamic>{
                 'success': true,
                 'data': <String, dynamic>{
@@ -329,10 +330,10 @@ void main() {
       await tester.tap(find.text('Login'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Cashier Dashboard'), findsOneWidget);
-      expect(find.text('Kariakoo Branch'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('create_warrant'), 200);
-      expect(find.text('create_warrant'), findsOneWidget);
+      expect(find.text('Mlimani Tech Ltd'), findsWidgets);
+      expect(find.text('Cashier • Kariakoo Branch'), findsOneWidget);
+      expect(find.text('create_warrant'), findsNothing);
+      expect(find.text('Verify /me'), findsNothing);
 
       await tester.tap(find.byTooltip('Logout'));
       await tester.pumpAndSettle();

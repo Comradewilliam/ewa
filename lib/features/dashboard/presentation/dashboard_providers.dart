@@ -39,3 +39,32 @@ final dashboardDataProvider =
   final repository = ref.watch(dashboardRepositoryProvider);
   return repository.fetchDashboard(storeId: scope.activeStoreId);
 });
+
+/// Tracks whether the non-blocking Out-of-Document-Credits popup has already
+/// been shown for the active authenticated session/store scope, resetting
+/// automatically on session/store change or manual dashboard refresh.
+class OutOfCreditsNoticeNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.watch(
+      authControllerProvider.select(
+        (state) => (
+          isAuthenticated: state.isAuthenticated,
+          activeStoreId: state.context?.activeStoreId,
+          userId: state.context?.user['id'],
+          businessId: state.context?.business['id'],
+        ),
+      ),
+    );
+    return false;
+  }
+
+  void markShown() => state = true;
+
+  void resetForRefresh() => state = false;
+}
+
+final outOfCreditsNoticeShownProvider =
+    NotifierProvider<OutOfCreditsNoticeNotifier, bool>(
+  OutOfCreditsNoticeNotifier.new,
+);
