@@ -657,6 +657,9 @@ void main() {
 
         expect(find.text('NATIVE'), findsNothing);
         expect(find.text('LOCKED'), findsNothing);
+        expect(find.text('Inventory & Stock'), findsOneWidget);
+        await tester.tap(find.text('Inventory & Stock'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Stock Catalog'));
         await tester.pumpAndSettle();
 

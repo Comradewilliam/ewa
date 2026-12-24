@@ -255,6 +255,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Manage'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Billing & Plan'));
+        await tester.pumpAndSettle();
 
         // EXTERNAL BILLING badge must NOT appear in Play Store mode
         expect(find.text('EXTERNAL BILLING'), findsNothing);

@@ -469,12 +469,14 @@ void main() {
         await tester.pageBack();
         await tester.pumpAndSettle();
 
-        // Manage tab -> unified rows without NATIVE / LOCKED / external-browser icons
+        // Manage tab -> Category Cards -> drill into Administration -> unified rows without NATIVE / LOCKED / external-browser icons
         await tester.tap(find.text('Manage'));
         await tester.pumpAndSettle();
         expect(find.text('NATIVE'), findsNothing);
         expect(find.text('LOCKED'), findsNothing);
         expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
+        await tester.tap(find.text('Administration'));
+        await tester.pumpAndSettle();
 
         // Tapping web-backed module ('Cashiers & Staff') stays INSIDE app via InAppPortalScreen
         await tester.tap(find.text('Cashiers & Staff'));

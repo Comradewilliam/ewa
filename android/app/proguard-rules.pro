@@ -22,3 +22,11 @@
 -keep class io.flutter.plugins.webviewflutter.** { *; }
 -keep class androidx.webkit.** { *; }
 -dontwarn androidx.webkit.**
+
+# mobile_scanner, CameraX & MLKit Barcode Scanning
+-keep class dev.steenbakker.mobile_scanner.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_barcode.** { *; }
+-keep class com.google.barhopper.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn androidx.camera.**

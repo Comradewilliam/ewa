@@ -639,12 +639,16 @@ void main() {
         await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
 
-        // Tab 2: Operations -> clean unified rows (zero LOCKED/NATIVE badges) & in-app Stock Dashboard
+        // Tab 2: Operations -> Category Cards (zero LOCKED/NATIVE badges) -> drill into Inventory & Stock -> Stock Dashboard
         await tester.tap(find.text('Operations'));
         await tester.pumpAndSettle();
-        expect(find.text('Stock Dashboard'), findsOneWidget);
+        expect(find.text('Inventory & Stock'), findsOneWidget);
         expect(find.text('LOCKED'), findsNothing);
         expect(find.text('NATIVE'), findsNothing);
+
+        await tester.tap(find.text('Inventory & Stock'));
+        await tester.pumpAndSettle();
+        expect(find.text('Stock Dashboard'), findsOneWidget);
 
         await tester.tap(find.text('Stock Dashboard'));
         await tester.pumpAndSettle();
@@ -652,15 +656,19 @@ void main() {
         expect(find.byType(InAppPortalScreen), findsOneWidget);
         await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
 
-        // Tab 3: Messaging
+        // Tab 3: Messaging (direct list)
         await tester.tap(find.text('Messaging'));
         await tester.pumpAndSettle();
         expect(find.text('Bulk SMS'), findsOneWidget);
         expect(find.text('WhatsApp Channel'), findsOneWidget);
 
-        // Tab 4: Manage -> billing-sensitive confirmation guard on Credits
+        // Tab 4: Manage -> drill into Billing & Plan -> billing-sensitive confirmation guard on Credits
         await tester.tap(find.text('Manage'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Billing & Plan'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Credits & History'));
         await tester.pumpAndSettle();

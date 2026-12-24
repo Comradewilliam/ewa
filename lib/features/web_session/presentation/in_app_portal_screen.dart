@@ -5,6 +5,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../qr_scanner/domain/qr_verification_validator.dart';
 import '../domain/web_session_models.dart';
 import 'web_session_providers.dart';
 
@@ -15,12 +16,15 @@ typedef InAppPortalSurfaceBuilder = Widget Function(
   Uri initialUri,
 );
 
-/// Hardened in-app WebView portal keeping all web-backed eWarrant modules and
-/// certificate exports inside the native application shell.
+/// Hardened in-app WebView portal keeping all web-backed eWarrant modules,
+/// certificate exports, and public QR warrant verifications inside the native
+/// application shell.
 ///
 /// Security invariants:
-/// - Validates [initialUri] against [WebSessionUrlValidator.validateUri]
-///   (`https://ewarrant.co.tz/mobile-auth.php?code=...`) before loading.
+/// - Authenticated mode validates [initialUri] against
+///   [WebSessionUrlValidator.validateUri] (`https://ewarrant.co.tz/mobile-auth.php?code=...`).
+/// - Public verification mode ([InAppPortalScreen.publicVerification]) validates
+///   [initialUri] against [EwarrantQrValidator.parseVerificationUri].
 /// - Pins all subsequent WebView navigations strictly to `https://ewarrant.co.tz`
 ///   via [NavigationDelegate] ([evaluateNavigationUrl]), blocking HTTP,
 ///   subdomains, external hosts, `javascript:`, and `file:` schemes.
@@ -32,12 +36,24 @@ class InAppPortalScreen extends ConsumerStatefulWidget {
     required this.initialUri,
     this.moduleKey,
     this.resourceUuid,
-  });
+  }) : isPublicVerification = false;
+
+  /// Opens a public eWarrant QR verification URL (`https://ewarrant.co.tz/<code|verify?...>`)
+  /// inside the origin-pinned in-app WebView portal.
+  const InAppPortalScreen.publicVerification({
+    super.key,
+    required Uri verificationUri,
+    this.title = 'Verify Warrant',
+  })  : initialUri = verificationUri,
+        moduleKey = null,
+        resourceUuid = null,
+        isPublicVerification = true;
 
   final String title;
   final Uri initialUri;
   final String? moduleKey;
   final String? resourceUuid;
+  final bool isPublicVerification;
 
   /// Pure-Dart origin-pinning decision function used by [NavigationDelegate].
   static NavigationDecision evaluateNavigationUrl(String? rawUrl) {
@@ -67,16 +83,28 @@ class _InAppPortalScreenState extends ConsumerState<InAppPortalScreen> {
 
   void _initializePortal() {
     final Uri safeUri;
-    try {
-      safeUri = WebSessionUrlValidator.validateUri(widget.initialUri);
-    } on AppException catch (error) {
-      _isLoading = false;
-      _errorMessage = error.message;
-      return;
-    } catch (_) {
-      _isLoading = false;
-      _errorMessage = 'Invalid eWarrant portal handoff link.';
-      return;
+    if (widget.isPublicVerification) {
+      final parsed = EwarrantQrValidator.parseVerificationUri(
+        widget.initialUri.toString(),
+      );
+      if (parsed == null) {
+        _isLoading = false;
+        _errorMessage = 'This link is not a valid eWarrant verification URL.';
+        return;
+      }
+      safeUri = parsed;
+    } else {
+      try {
+        safeUri = WebSessionUrlValidator.validateUri(widget.initialUri);
+      } on AppException catch (error) {
+        _isLoading = false;
+        _errorMessage = error.message;
+        return;
+      } catch (_) {
+        _isLoading = false;
+        _errorMessage = 'Invalid eWarrant portal handoff link.';
+        return;
+      }
     }
 
     _validatedInitialUri = safeUri;
@@ -166,7 +194,9 @@ class _InAppPortalScreenState extends ConsumerState<InAppPortalScreen> {
 
     // If the initial single-use handoff failed before establishing a portal
     // session, mint a fresh one-time code rather than replaying a spent code.
-    if (!_hasCompletedFirstPage && widget.moduleKey != null) {
+    if (!widget.isPublicVerification &&
+        !_hasCompletedFirstPage &&
+        widget.moduleKey != null) {
       try {
         final fresh = await ref
             .read(webSessionRepositoryProvider)
@@ -205,7 +235,11 @@ class _InAppPortalScreenState extends ConsumerState<InAppPortalScreen> {
 
     if (_controller != null) {
       try {
-        await _controller!.reload();
+        if (!_hasCompletedFirstPage && _validatedInitialUri != null) {
+          await _controller!.loadRequest(_validatedInitialUri!);
+        } else {
+          await _controller!.reload();
+        }
       } catch (_) {
         if (!mounted) return;
         setState(() {

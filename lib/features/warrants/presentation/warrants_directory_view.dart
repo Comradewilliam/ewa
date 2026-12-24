@@ -6,6 +6,7 @@ import '../../../core/network/endpoint_policy.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../authentication/presentation/auth_controller.dart';
+import '../../qr_scanner/presentation/qr_scanner_screen.dart';
 import '../../web_session/presentation/web_session_providers.dart';
 import '../domain/warrant_models.dart';
 import 'create_warrant_screen.dart';
@@ -159,6 +160,18 @@ class _WarrantsDirectoryViewState extends ConsumerState<WarrantsDirectoryView> {
                     tooltip: 'Search warrants',
                     onPressed: state.isLoading ? null : _submitSearch,
                     icon: const Icon(Icons.search_rounded),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.outlined(
+                    tooltip: 'Scan QR',
+                    onPressed: () {
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const QrScannerScreen(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.qr_code_scanner_rounded),
                   ),
                 ],
               ),
