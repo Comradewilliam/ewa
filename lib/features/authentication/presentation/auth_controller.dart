@@ -306,7 +306,7 @@ class AuthController extends Notifier<AuthState> {
       password: password,
       deviceId: deviceId,
       platform: _currentPlatform(),
-      appVersion: '1.0.0',
+      appVersion: '1.0.1',
       osVersion: osVersion,
     );
 

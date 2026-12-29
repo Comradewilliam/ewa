@@ -235,6 +235,7 @@ void main() {
         expect(capturedLoginPayload['phone'], '255712345678');
         expect(capturedLoginPayload['password'], 'my-secret-password');
         expect(capturedLoginPayload['device_id'], 'device-uuid-006a');
+        expect(capturedLoginPayload['app_version'], '1.0.1');
         expect(capturedLoginHeaders['X-App-Variant'], 'ewarrant');
         expect(
           capturedLoginHeaders.keys.map((k) => k.toLowerCase()),
